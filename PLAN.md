@@ -431,7 +431,8 @@ record.
 
 **Confirmed decisions**
 
-- Numeric rotation and translation are **absolute poses** with a Set button.
+- Numeric rotation and translation are **absolute poses**; the model updates live while
+  typing, and Enter/leaving the field records one history step.
 - **Center** uses the current axis-aligned bounding-box center.
 - Snap defaults: 15° / 1 unit. Shift inverts the snap toggle while dragging.
 - `Flip 180°` is a shortcut in Align XY, shown after an alignment has been applied.
@@ -460,7 +461,8 @@ record.
 
 **Verification**
 
-- Absolute orientation Set (including a comma decimal) and undo/redo work.
+- Absolute orientation fields update the model live; undo/redo and one history step per
+  field edit work.
 - Translate Set and Center (AABB) work; Center's readout is exact.
 - Export after a rotation + translation produces a binary STL whose bounds match the
   live transform; 248,454 triangles / 12,422,784 bytes.

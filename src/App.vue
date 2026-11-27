@@ -45,9 +45,11 @@ const {
   alignYaw,
   flip,
   centerModel,
-  setOrientation,
+  beginNumericEdit,
+  previewOrientation,
+  previewPivotPosition,
+  commitNumericEdit,
   resetOrientation,
-  setPivotPosition,
   resetPivot,
   resetTransform,
   setTargetPlane,
@@ -315,7 +317,9 @@ onBeforeUnmount(() => {
           :snap-rotate="state.snapRotate"
           :pivot="state.position"
           :busy="!!state.busy"
-          @apply="setOrientation"
+          @begin="beginNumericEdit"
+          @preview="previewOrientation"
+          @commit="commitNumericEdit"
           @reset="resetOrientation"
           @set-snap="setSnapRotate"
           @close="closeTool"
@@ -327,7 +331,9 @@ onBeforeUnmount(() => {
           :snap-translate="state.snapTranslate"
           :pivot="state.position"
           :busy="!!state.busy"
-          @apply="setPivotPosition"
+          @begin="beginNumericEdit"
+          @preview="previewPivotPosition"
+          @commit="commitNumericEdit"
           @reset="resetPivot"
           @set-snap="setSnapTranslate"
           @close="closeTool"

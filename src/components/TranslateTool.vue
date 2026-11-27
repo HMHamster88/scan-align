@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import type { Vec3 } from '../align/types'
 import { formatNumber } from '../utils/format'
 import ToolPanel from './ToolPanel.vue'
@@ -13,7 +13,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
-  apply: [value: Vec3]
+  begin: [label: string]
+  preview: [value: Vec3]
+  commit: []
   reset: []
   setSnap: [value: boolean]
 }>()
@@ -21,6 +23,7 @@ const emit = defineEmits<{
 const x = ref('0.00')
 const y = ref('0.00')
 const z = ref('0.00')
+const editing = ref(false)
 
 function field(value: number): string {
   return Number.isFinite(value) ? value.toFixed(2) : '0.00'
@@ -32,7 +35,13 @@ function syncFields(): void {
   z.value = field(props.position.z)
 }
 
-watch(() => props.position, syncFields, { immediate: true })
+watch(
+  () => props.position,
+  () => {
+    if (!editing.value) syncFields()
+  },
+  { immediate: true },
+)
 
 function parse(value: string, fallback: number): number {
   const cleaned = value.trim().replace(',', '.')
@@ -41,24 +50,63 @@ function parse(value: string, fallback: number): number {
   return Number.isFinite(number) ? number : fallback
 }
 
-function apply(): void {
-  emit('apply', {
+function beginEdit(): void {
+  if (editing.value) return
+  editing.value = true
+  emit('begin', 'Set position')
+}
+
+function preview(): void {
+  emit('preview', {
     x: parse(x.value, props.position.x),
     y: parse(y.value, props.position.y),
     z: parse(z.value, props.position.z),
   })
 }
 
+function onInput(axis: 'x' | 'y' | 'z', event: Event): void {
+  const value = (event.target as HTMLInputElement).value
+  if (axis === 'x') x.value = value
+  else if (axis === 'y') y.value = value
+  else z.value = value
+
+  beginEdit()
+  preview()
+}
+
+function onFocus(): void {
+  beginEdit()
+}
+
+function commitEdit(): void {
+  if (!editing.value) return
+  editing.value = false
+  emit('commit')
+}
+
+function onBlur(): void {
+  commitEdit()
+}
+
+function onEnter(event: KeyboardEvent): void {
+  commitEdit()
+  ;(event.target as HTMLInputElement).blur()
+}
+
 function onSnap(event: Event): void {
   emit('setSnap', (event.target as HTMLInputElement).checked)
 }
+
+onBeforeUnmount(() => {
+  commitEdit()
+})
 </script>
 
 <template>
   <ToolPanel title="Translate" icon="translate" :pivot="pivot" @close="emit('close')">
     <p class="lead">
-      Drag an axis arrow or a plane handle in the viewport, or type an
-      <strong>absolute pivot position</strong> and press Set.
+      Drag an axis arrow or plane handle in the viewport, or type an
+      <strong>absolute pivot position</strong>. The model updates live while you type.
     </p>
 
     <div class="section">
@@ -66,22 +114,52 @@ function onSnap(event: Event): void {
       <div class="field-row">
         <div class="field">
           <label class="x">X</label>
-          <input v-model="x" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" @keydown.enter="apply" />
+          <input
+            :value="x"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            spellcheck="false"
+            @focus="onFocus"
+            @input="onInput('x', $event)"
+            @blur="onBlur"
+            @keydown.enter.prevent="onEnter"
+          />
         </div>
         <div class="field">
           <label class="y">Y</label>
-          <input v-model="y" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" @keydown.enter="apply" />
+          <input
+            :value="y"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            spellcheck="false"
+            @focus="onFocus"
+            @input="onInput('y', $event)"
+            @blur="onBlur"
+            @keydown.enter.prevent="onEnter"
+          />
         </div>
         <div class="field">
           <label class="z">Z</label>
-          <input v-model="z" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" @keydown.enter="apply" />
+          <input
+            :value="z"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            spellcheck="false"
+            @focus="onFocus"
+            @input="onInput('z', $event)"
+            @blur="onBlur"
+            @keydown.enter.prevent="onEnter"
+          />
         </div>
       </div>
     </div>
 
-    <button type="button" class="btn primary wide" :disabled="busy" @click="apply">
-      Set position
-    </button>
+    <p class="note">
+      Updates live. Press Enter or leave a field to record one history step.
+    </p>
 
     <div class="hint-row">
       <label class="switch">
@@ -102,7 +180,7 @@ function onSnap(event: Event): void {
     <div class="divider-line" />
     <div class="success-line">
       <span class="tick">↔</span>
-      Axis arrows move in world space
+      <span>Axis arrows move in world space</span>
     </div>
 
     <button type="button" class="btn ghost wide" :disabled="busy" @click="emit('reset')">
@@ -110,8 +188,8 @@ function onSnap(event: Event): void {
     </button>
     <p class="note">
       Translation moves the model center (the pivot). Use Center for a bounding-box
-      recenter. Numeric edits are exact and not affected by snapping.
+      recenter. Numeric edits are exact and not affected by snapping. Changes are grouped
+      into one history step per edit.
     </p>
   </ToolPanel>
 </template>
-

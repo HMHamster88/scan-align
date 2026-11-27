@@ -51,7 +51,7 @@ const emit = defineEmits<{ close: [] }>()
           <h3>Notes</h3>
           <ul>
             <li>Rotations and gizmos use the <strong>model center</strong> as the pivot.</li>
-            <li>Numeric fields are <strong>absolute</strong> poses; press Set to apply.</li>
+            <li>Numeric fields are <strong>absolute</strong> poses and update the model live; press Enter or leave a field to record one history step.</li>
             <li>Snap is 15° for rotation and 1 unit for translation; holding Shift inverts the snap toggle while dragging.</li>
             <li>Changing a transform clears point picks that no longer match.</li>
             <li>Everything runs locally. Large scans use a lot of memory — a desktop browser is recommended.</li>

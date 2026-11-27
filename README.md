@@ -22,8 +22,8 @@ time, and each operation is applied immediately.
 
 - **Pivot:** the model center. Gizmo rotations and numeric orientations turn around
   this point.
-- **Numeric fields are absolute.** Enter the pose and press Set; they are not deltas.
-  Use dot or comma decimals.
+- **Numeric fields are absolute.** Enter the pose and the model updates live. Press
+  Enter or leave the field to record one history step. Use dot or comma decimals.
 - **Snap:** 15° rotation / 1 unit translation. Holding Shift inverts the snap toggle
   while dragging a gizmo.
 - **History:** every operation is recorded; undo/redo in the top bar or the View

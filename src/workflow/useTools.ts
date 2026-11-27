@@ -66,6 +66,8 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
   const poses: PoseEntry[] = []
   let nextToastId = 1
   let gizmoStartPose: PoseSnapshot | null = null
+  let numericStartPose: PoseSnapshot | null = null
+  let numericLabel = ''
 
   const pickEnabled = computed(() => {
     if (!state.hasModel || state.busy) return false
@@ -97,9 +99,9 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
           ? `Click point ${state.yawPoints.length + 1} of 2 along a straight edge.`
           : '2 points ready — press Align edge.'
       case 'rotate':
-        return 'Drag an X, Y or Z ring, or set an absolute orientation.'
+        return 'Drag a ring, or type an absolute orientation that updates live.'
       case 'translate':
-        return 'Drag an axis arrow or plane handle, or set an absolute pivot position.'
+        return 'Drag an axis or plane handle, or type an absolute pivot position that updates live.'
     }
   })
 
@@ -154,6 +156,7 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
       return
     }
 
+    cancelNumericEdit()
     state.busy = { label: 'Reading file', progress: null }
     try {
       const buffer = await file.arrayBuffer()
@@ -213,6 +216,7 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     const next = state.activeTool === tool && tool !== 'view' ? 'view' : tool
     if (next === state.activeTool) return
 
+    commitNumericEdit()
     state.activeTool = next
     resetPicks()
     syncViewer()
@@ -371,24 +375,48 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     syncReadout()
   }
 
-  function setOrientation(degrees: Vec3): void {
+  function beginNumericEdit(label: string): void {
+    if (numericStartPose || !viewer.value) return
+    numericStartPose = viewer.value.getPose()
+    numericLabel = label
+  }
+
+  function previewOrientation(degrees: Vec3): void {
     const activeViewer = viewer.value
     if (!activeViewer) return
-    const current = activeViewer.getOrientationDegrees()
-    // The fields display two decimals; ignore a Set that only replays the rounded values.
-    if (
-      Math.abs(current.x - degrees.x) <= 0.0051 &&
-      Math.abs(current.y - degrees.y) <= 0.0051 &&
-      Math.abs(current.z - degrees.z) <= 0.0051
-    ) {
+    beginNumericEdit('Set orientation')
+    activeViewer.setOrientationDegrees(degrees)
+    syncReadout()
+  }
+
+  function previewPivotPosition(position: Vec3): void {
+    const activeViewer = viewer.value
+    if (!activeViewer) return
+    beginNumericEdit('Set position')
+    activeViewer.setPivotPosition(position)
+    syncReadout()
+  }
+
+  function commitNumericEdit(): void {
+    const activeViewer = viewer.value
+    if (!activeViewer || !numericStartPose) return
+    const start = numericStartPose
+    const label = numericLabel || 'Set pose'
+    numericStartPose = null
+    numericLabel = ''
+
+    if (samePose(start, activeViewer.getPose())) {
+      syncReadout()
       return
     }
-
-    activeViewer.setOrientationDegrees(degrees)
-    resetPicks()
-    pushHistory('Set orientation')
+    pushHistory(label)
     updateCurrentBounds()
     syncReadout()
+  }
+
+  function cancelNumericEdit(): void {
+    numericStartPose = null
+    numericLabel = ''
   }
 
   function resetOrientation(): void {
@@ -405,25 +433,6 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     activeViewer.resetOrientation()
     resetPicks()
     pushHistory('Reset orientation')
-    updateCurrentBounds()
-    syncReadout()
-  }
-
-  function setPivotPosition(position: Vec3): void {
-    const activeViewer = viewer.value
-    if (!activeViewer) return
-    const current = activeViewer.getPivotPosition()
-    if (
-      Math.abs(current.x - position.x) <= 0.0051 &&
-      Math.abs(current.y - position.y) <= 0.0051 &&
-      Math.abs(current.z - position.z) <= 0.0051
-    ) {
-      return
-    }
-
-    activeViewer.setPivotPosition(position)
-    resetPicks()
-    pushHistory('Set position')
     updateCurrentBounds()
     syncReadout()
   }
@@ -679,9 +688,11 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     alignYaw,
     flip,
     centerModel,
-    setOrientation,
+    beginNumericEdit,
+    previewOrientation,
+    previewPivotPosition,
+    commitNumericEdit,
     resetOrientation,
-    setPivotPosition,
     resetPivot,
     resetTransform,
     setTargetPlane,
