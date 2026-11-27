@@ -10,6 +10,18 @@ export interface WorkerJobProgress {
   fraction: number | null
 }
 
+export class SimplifyCancelledError extends Error {
+  constructor() {
+    super('Simplification cancelled.')
+    this.name = 'SimplifyCancelledError'
+  }
+}
+
+export interface SimplifyJob {
+  promise: Promise<ParsedGeometry>
+  cancel: () => void
+}
+
 let nextJobId = 1
 
 export function parseStlInWorker(
@@ -54,6 +66,45 @@ export function exportStlInWorker(
 
     worker.postMessage(request, [copy.buffer])
   })
+}
+
+export function simplifyInWorker(
+  positions: Float32Array,
+  targetTriangles: number,
+  onProgress?: (progress: WorkerJobProgress) => void,
+): SimplifyJob {
+  const id = nextJobId++
+  const worker = createWorker()
+  const copy = positions.slice()
+  const request: WorkerRequest = { type: 'simplify', id, positions: copy, targetTriangles }
+  let cancelImpl: (() => void) | null = null
+
+  const promise = new Promise<ParsedGeometry>((resolve, reject) => {
+    bindWorker(
+      worker,
+      id,
+      onProgress,
+      (message) => {
+        if (message.type === 'simplified') {
+          resolve(message.payload)
+        } else {
+          reject(new Error('Unexpected worker response while simplifying the mesh.'))
+        }
+      },
+      reject,
+    )
+
+    cancelImpl = () => {
+      worker.terminate()
+      reject(new SimplifyCancelledError())
+    }
+    worker.postMessage(request, [copy.buffer])
+  })
+
+  return {
+    promise,
+    cancel: () => cancelImpl?.(),
+  }
 }
 
 function createWorker(): Worker {

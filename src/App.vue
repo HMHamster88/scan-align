@@ -7,6 +7,7 @@ import CenterTool from './components/CenterTool.vue'
 import HelpOverlay from './components/HelpOverlay.vue'
 import ProgressOverlay from './components/ProgressOverlay.vue'
 import RotateTool from './components/RotateTool.vue'
+import SimplifyTool from './components/SimplifyTool.vue'
 import ToastStack from './components/ToastStack.vue'
 import ToolRail from './components/ToolRail.vue'
 import TransformSummary from './components/TransformSummary.vue'
@@ -15,7 +16,7 @@ import Viewport from './components/Viewport.vue'
 import type { ToolId } from './workflow/types'
 import type { ProjectionMode, ScanViewer } from './viewer/ScanViewer'
 import { useTools } from './workflow/useTools'
-import { formatNumber } from './utils/format'
+import { formatCount, formatNumber } from './utils/format'
 
 const viewerRef = shallowRef<ScanViewer | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -34,6 +35,10 @@ const {
   currentSizeLabel,
   sourceSizeLabel,
   transformLabel,
+  displayedBytes,
+  simplifyTargetTriangles,
+  canApplySimplify,
+  canRevertSimplify,
   openFile,
   selectTool,
   closeTool,
@@ -53,6 +58,12 @@ const {
   resetOrientation,
   resetPivot,
   resetTransform,
+  setSimplifyMode,
+  setSimplifyPercent,
+  setSimplifyTriangles,
+  applySimplification,
+  cancelSimplification,
+  revertSimplification,
   setTargetPlane,
   setDropToZero,
   setSnapRotate,
@@ -72,6 +83,7 @@ const toolLabels: Record<ToolId, string> = {
   alignXZYZ: 'Align XZ / YZ',
   rotate: 'Rotate',
   translate: 'Translate',
+  simplify: 'Simplify',
 }
 
 const activeToolLabel = computed(() => toolLabels[state.activeTool])
@@ -94,11 +106,17 @@ const hudHint = computed(() => {
       return 'drag a ring · Shift snaps'
     case 'translate':
       return 'drag an axis or plane handle'
+    case 'simplify':
+      if (state.simplifyJob) return 'simplifying in the background · camera stays available'
+      if (state.simplified) {
+        return `${formatCount(state.displayedTriangles)} / ${formatCount(state.triangleCount)} tris`
+      }
+      return `target ${formatNumber(state.simplifyPercent, 1)}% · ${formatCount(simplifyTargetTriangles.value)} tris`
   }
 })
 
 function openPicker(): void {
-  if (state.busy) return
+  if (state.busy || state.simplifyJob) return
   fileInput.value?.click()
 }
 
@@ -210,6 +228,9 @@ function onKeydown(event: KeyboardEvent): void {
     case '4':
       openTool('translate')
       break
+    case '5':
+      openTool('simplify')
+      break
     case 'r':
       fitView()
       break
@@ -248,9 +269,11 @@ onBeforeUnmount(() => {
       :has-model="state.hasModel"
       :file-name="state.fileName"
       :triangle-count="state.triangleCount"
+      :displayed-triangle-count="state.displayedTriangles"
+      :simplified-percent="state.simplified ? state.simplifiedPercent : null"
       :file-size="state.fileSize"
       :format="state.format"
-      :busy="!!state.busy"
+      :busy="!!state.busy || !!state.simplifyJob"
       :can-undo="canUndo"
       :can-redo="canRedo"
       @open="openPicker"
@@ -265,7 +288,7 @@ onBeforeUnmount(() => {
       <div class="tool-dock">
         <ToolRail
           :active="state.activeTool"
-          :disabled="!state.hasModel || !!state.busy"
+          :disabled="!state.hasModel || !!state.busy || !!state.simplifyJob"
           @select="selectTool"
         />
 
@@ -350,6 +373,32 @@ onBeforeUnmount(() => {
           @commit="commitNumericEdit"
           @reset="resetPivot"
           @set-snap="setSnapTranslate"
+          @close="closeTool"
+        />
+
+        <SimplifyTool
+          v-else-if="state.activeTool === 'simplify'"
+          :source-triangles="state.triangleCount"
+          :displayed-triangles="state.displayedTriangles"
+          :source-bytes="state.fileSize"
+          :displayed-bytes="displayedBytes"
+          :simplified="state.simplified"
+          :simplified-percent="state.simplifiedPercent"
+          :mode="state.simplifyMode"
+          :target-percent="state.simplifyPercent"
+          :target-triangles="simplifyTargetTriangles"
+          :job="state.simplifyJob"
+          :last-ms="state.simplifyLastMs"
+          :can-apply="canApplySimplify"
+          :can-revert="canRevertSimplify"
+          :pivot="state.position"
+          :busy="!!state.busy"
+          @set-mode="setSimplifyMode"
+          @set-percent="setSimplifyPercent"
+          @set-triangles="setSimplifyTriangles"
+          @apply="applySimplification"
+          @cancel="cancelSimplification"
+          @revert="revertSimplification"
           @close="closeTool"
         />
       </div>

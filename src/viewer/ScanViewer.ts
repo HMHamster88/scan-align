@@ -78,6 +78,10 @@ export class ScanViewer {
   private positions: Float32Array | null = null
   private geometryBounds: Box3 | null = null
   private sourceBounds: Bounds3 | null = null
+  private originalMesh: Mesh | null = null
+  private simplifiedMesh: Mesh | null = null
+  private originalPositions: Float32Array | null = null
+  private originalGeometryBounds: Box3 | null = null
   private centerOffset = new Vector3()
   private readonly offsetMatrix = new Matrix4()
 
@@ -163,6 +167,115 @@ export class ScanViewer {
   load(parsed: ParsedGeometry): void {
     this.clearModel()
 
+    const material = new MeshStandardMaterial({
+      color: 0xb8bec9,
+      roughness: 0.82,
+      metalness: 0.02,
+      side: DoubleSide,
+    })
+    this.material = material
+
+    this.centerOffset.set(
+      parsed.bounds.center.x,
+      parsed.bounds.center.y,
+      parsed.bounds.center.z,
+    )
+    this.offsetMatrix.makeTranslation(
+      -this.centerOffset.x,
+      -this.centerOffset.y,
+      -this.centerOffset.z,
+    )
+
+    const geometry = this.createGeometry(parsed)
+    const mesh = new Mesh(geometry, material)
+    mesh.position.copy(this.centerOffset).negate()
+
+    this.modelRoot.position.set(0, 0, 0)
+    this.modelRoot.quaternion.identity()
+    this.modelRoot.add(mesh)
+
+    this.originalMesh = mesh
+    this.simplifiedMesh = null
+    this.mesh = mesh
+    this.positions = parsed.positions
+    this.geometryBounds = geometry.boundingBox!.clone()
+    this.originalPositions = parsed.positions
+    this.originalGeometryBounds = this.geometryBounds.clone()
+    this.sourceBounds = parsed.bounds
+
+    this.scene.updateMatrixWorld(true)
+    this.environment.rebuild(parsed.bounds)
+    this.markers.setPoints([], [])
+    this.markers.setPreview([])
+    this.markers.setHover(null)
+    this.fitView()
+  }
+
+  /** Replace the displayed mesh with a simplified version; pose is preserved. */
+  showSimplified(parsed: ParsedGeometry): void {
+    if (!this.material || !this.originalMesh) return
+
+    if (this.simplifiedMesh) {
+      this.modelRoot.remove(this.simplifiedMesh)
+      this.simplifiedMesh.geometry.dispose()
+      this.simplifiedMesh = null
+    }
+
+    const geometry = this.createGeometry(parsed)
+    const mesh = new Mesh(geometry, this.material)
+    mesh.position.copy(this.centerOffset).negate()
+    this.modelRoot.add(mesh)
+
+    this.originalMesh.visible = false
+    this.simplifiedMesh = mesh
+    this.mesh = mesh
+    this.positions = parsed.positions
+    this.geometryBounds = geometry.boundingBox!.clone()
+
+    this.scene.updateMatrixWorld(true)
+    this.markers.setPoints([], [])
+    this.markers.setPreview([])
+    this.markers.setHover(null)
+  }
+
+  /** Restore the full-resolution mesh; pose is preserved. */
+  showOriginal(): void {
+    if (!this.originalMesh) return
+
+    if (this.simplifiedMesh) {
+      this.modelRoot.remove(this.simplifiedMesh)
+      this.simplifiedMesh.geometry.dispose()
+      this.simplifiedMesh = null
+    }
+
+    this.originalMesh.visible = true
+    this.mesh = this.originalMesh
+    this.positions = this.originalPositions
+    this.geometryBounds = this.originalGeometryBounds
+
+    this.scene.updateMatrixWorld(true)
+    this.markers.setPoints([], [])
+    this.markers.setPreview([])
+    this.markers.setHover(null)
+  }
+
+  getActivePositions(): Float32Array | null {
+    return this.positions
+  }
+
+  getOriginalPositions(): Float32Array | null {
+    return this.originalPositions
+  }
+
+  getActiveTriangleCount(): number {
+    return this.positions ? Math.floor(this.positions.length / 9) : 0
+  }
+
+  isSimplified(): boolean {
+    return this.simplifiedMesh !== null
+  }
+
+  private createGeometry(parsed: ParsedGeometry): BufferGeometry {
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', new BufferAttribute(parsed.positions, 3))
     geometry.setAttribute('normal', new BufferAttribute(parsed.normals, 3))
@@ -185,42 +298,7 @@ export class ScanViewer {
       }
     }
 
-    const material = new MeshStandardMaterial({
-      color: 0xb8bec9,
-      roughness: 0.82,
-      metalness: 0.02,
-      side: DoubleSide,
-    })
-    const mesh = new Mesh(geometry, material)
-
-    this.centerOffset.set(
-      parsed.bounds.center.x,
-      parsed.bounds.center.y,
-      parsed.bounds.center.z,
-    )
-    this.offsetMatrix.makeTranslation(
-      -this.centerOffset.x,
-      -this.centerOffset.y,
-      -this.centerOffset.z,
-    )
-    mesh.position.copy(this.centerOffset).negate()
-
-    this.modelRoot.position.set(0, 0, 0)
-    this.modelRoot.quaternion.identity()
-    this.modelRoot.add(mesh)
-
-    this.mesh = mesh
-    this.material = material
-    this.positions = parsed.positions
-    this.geometryBounds = geometry.boundingBox.clone()
-    this.sourceBounds = parsed.bounds
-
-    this.scene.updateMatrixWorld(true)
-    this.environment.rebuild(parsed.bounds)
-    this.markers.setPoints([], [])
-    this.markers.setPreview([])
-    this.markers.setHover(null)
-    this.fitView()
+    return geometry
   }
 
   fitView(): void {
@@ -523,15 +601,25 @@ export class ScanViewer {
   private clearModel(): void {
     this.transformControls.detach()
     this.transformControls.getHelper().visible = false
-    if (this.mesh) {
-      this.modelRoot.remove(this.mesh)
-      this.mesh.geometry.dispose()
-      this.material?.dispose()
+
+    if (this.originalMesh) {
+      this.modelRoot.remove(this.originalMesh)
+      this.originalMesh.geometry.dispose()
     }
+    if (this.simplifiedMesh) {
+      this.modelRoot.remove(this.simplifiedMesh)
+      this.simplifiedMesh.geometry.dispose()
+    }
+    this.material?.dispose()
+
     this.mesh = null
     this.material = null
+    this.originalMesh = null
+    this.simplifiedMesh = null
     this.positions = null
+    this.originalPositions = null
     this.geometryBounds = null
+    this.originalGeometryBounds = null
     this.sourceBounds = null
     this.centerOffset.set(0, 0, 0)
     this.offsetMatrix.identity()

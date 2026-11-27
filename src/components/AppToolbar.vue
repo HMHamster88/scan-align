@@ -5,6 +5,8 @@ defineProps<{
   hasModel: boolean
   fileName: string
   triangleCount: number
+  displayedTriangleCount: number
+  simplifiedPercent: number | null
   fileSize: number
   format: string | null
   busy: boolean
@@ -41,10 +43,16 @@ const emit = defineEmits<{
 
     <div class="filemeta" :class="{ empty: !hasModel }">
       <template v-if="hasModel">
-        <strong :title="fileName">{{ fileName }}</strong>
+        <strong :title="`${fileName} — ${formatCount(triangleCount)} source triangles`">
+          {{ fileName }}
+        </strong>
         <small>
-          {{ formatCount(triangleCount) }} tris · {{ formatBytes(fileSize) }}
+          {{ formatCount(displayedTriangleCount) }} tris ·
+          {{ formatBytes(simplifiedPercent === null ? fileSize : 84 + displayedTriangleCount * 50) }}
           <span v-if="format"> · {{ format.toUpperCase() }}</span>
+          <span v-if="simplifiedPercent !== null" class="simplified-chip">
+            SIMPLIFIED {{ simplifiedPercent.toFixed(1) }}%
+          </span>
         </small>
       </template>
       <small v-else>No model loaded</small>

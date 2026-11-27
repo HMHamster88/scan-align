@@ -1,12 +1,25 @@
 import type { Bounds3, SquarePlane, Vec3 } from '../align/types'
-import type { StlFormat } from '../geometry/types'
+import type { StlFormat, WorkerPhase } from '../geometry/types'
 
-export type ToolId = 'view' | 'center' | 'alignXY' | 'alignXZYZ' | 'rotate' | 'translate'
+export type ToolId =
+  | 'view'
+  | 'center'
+  | 'alignXY'
+  | 'alignXZYZ'
+  | 'rotate'
+  | 'translate'
+  | 'simplify'
 
 export interface BusyState {
   label: string
   /** 0..1, or null for an indeterminate step. */
   progress: number | null
+}
+
+export interface SimplifyJobState {
+  phase: WorkerPhase
+  fraction: number | null
+  startedAt: number
 }
 
 export interface Toast {
@@ -44,6 +57,15 @@ export interface ToolsState {
   orientation: Vec3
   /** Approximate current AABB center, used by the Center tool readout. */
   centerOffset: Vec3 | null
+  displayedTriangles: number
+  simplified: boolean
+  /** Achieved displayed/source ratio; 100 when full resolution. */
+  simplifiedPercent: number
+  simplifyMode: 'percent' | 'triangles'
+  simplifyPercent: number
+  simplifyTriangles: number
+  simplifyJob: SimplifyJobState | null
+  simplifyLastMs: number | null
   history: HistoryViewEntry[]
   historyIndex: number
   busy: BusyState | null

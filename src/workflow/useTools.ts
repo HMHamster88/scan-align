@@ -1,10 +1,15 @@
-import { computed, reactive, ref, shallowRef, watch, type Ref } from 'vue'
+import { computed, reactive, ref, watch, type Ref } from 'vue'
 import { Quaternion, Vector3 } from 'three'
 import { diagonalOf } from '../align/bounds'
 import { alignPlaneToXY } from '../align/plane'
 import { alignLineToPlane } from '../align/yaw'
 import type { Vec3 } from '../align/types'
-import { exportStlInWorker, parseStlInWorker } from '../geometry/api'
+import {
+  exportStlInWorker,
+  parseStlInWorker,
+  simplifyInWorker,
+  SimplifyCancelledError,
+} from '../geometry/api'
 import type { ScanViewer, PoseSnapshot } from '../viewer/ScanViewer'
 import {
   PLANE_COLORS,
@@ -55,22 +60,30 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     position: { x: 0, y: 0, z: 0 },
     orientation: { x: 0, y: 0, z: 0 },
     centerOffset: null,
+    displayedTriangles: 0,
+    simplified: false,
+    simplifiedPercent: 100,
+    simplifyMode: 'percent',
+    simplifyPercent: 10,
+    simplifyTriangles: 1000,
+    simplifyJob: null,
+    simplifyLastMs: null,
     history: [],
     historyIndex: 0,
     busy: null,
     hover: null,
   })
 
-  const rawPositions = shallowRef<Float32Array | null>(null)
   const toasts = ref<Toast[]>([])
   const poses: PoseEntry[] = []
   let nextToastId = 1
   let gizmoStartPose: PoseSnapshot | null = null
   let numericStartPose: PoseSnapshot | null = null
   let numericLabel = ''
+  let simplifyCancel: (() => void) | null = null
 
   const pickEnabled = computed(() => {
-    if (!state.hasModel || state.busy) return false
+    if (!state.hasModel || state.busy || state.simplifyJob) return false
     if (state.activeTool === 'alignXY') return state.planePoints.length < 3
     if (state.activeTool === 'alignXZYZ') return state.yawPoints.length < 2
     return false
@@ -102,6 +115,20 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
         return 'Drag a ring, or type an absolute orientation that updates live.'
       case 'translate':
         return 'Drag an axis or plane handle, or type an absolute pivot position that updates live.'
+      case 'simplify':
+        if (state.simplifyJob) {
+          return state.simplifyJob.phase === 'weld'
+            ? 'Welding vertices for simplification…'
+            : state.simplifyJob.phase === 'simplify'
+              ? 'Simplifying the mesh…'
+              : state.simplifyJob.phase === 'bvh'
+                ? 'Building the picking index…'
+                : 'Preparing the simplified mesh…'
+        }
+        if (state.simplified) {
+          return `Displayed mesh: ${formatCount(state.displayedTriangles)} of ${formatCount(state.triangleCount)} triangles. Revert for full resolution.`
+        }
+        return 'Choose a target and apply. The viewport stays interactive while it runs.'
     }
   })
 
@@ -118,6 +145,31 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     if (!size) return '—'
     return `${formatNumber(size.x)} × ${formatNumber(size.y)} × ${formatNumber(size.z)}`
   })
+
+  const displayedBytes = computed(() =>
+    state.simplified ? 84 + state.displayedTriangles * 50 : state.fileSize,
+  )
+
+  const simplifyTargetTriangles = computed(() => {
+    const source = state.triangleCount
+    if (source < 5) return 0
+    const raw =
+      state.simplifyMode === 'percent'
+        ? Math.round((source * state.simplifyPercent) / 100)
+        : Math.round(state.simplifyTriangles)
+    return Math.max(4, Math.min(source - 1, raw))
+  })
+
+  const canApplySimplify = computed(
+    () =>
+      state.hasModel &&
+      !state.simplifyJob &&
+      !state.busy &&
+      state.triangleCount > 4 &&
+      simplifyTargetTriangles.value < state.triangleCount,
+  )
+
+  const canRevertSimplify = computed(() => state.simplified && !state.simplifyJob)
 
   const transformLabel = computed(() => {
     const o = state.orientation
@@ -150,7 +202,7 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
   })
 
   async function openFile(file: File): Promise<void> {
-    if (state.busy) return
+    if (state.busy || state.simplifyJob) return
     if (!/\.stl$/i.test(file.name)) {
       notify('Choose an .stl file.', 'error')
       return
@@ -173,11 +225,11 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
 
       state.busy = { label: 'Preparing model', progress: null }
       activeViewer.load(parsed)
-      rawPositions.value = parsed.positions
 
       state.fileName = file.name
       state.fileSize = file.size
       state.triangleCount = parsed.triangleCount
+      state.displayedTriangles = parsed.triangleCount
       state.format = parsed.format
       state.sourceBounds = parsed.bounds
       state.currentBounds = parsed.bounds
@@ -192,6 +244,13 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
       state.planeTilt = null
       state.yawAngle = null
       state.hover = null
+      state.simplified = false
+      state.simplifiedPercent = 100
+      state.simplifyMode = 'percent'
+      state.simplifyPercent = 10
+      state.simplifyTriangles = Math.max(4, Math.round(parsed.triangleCount * 0.1))
+      state.simplifyJob = null
+      state.simplifyLastMs = null
 
       resetHistory('Loaded')
       syncViewer()
@@ -213,6 +272,7 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
 
   function selectTool(tool: ToolId): void {
     if (!state.hasModel && tool !== 'view') return
+    if (state.simplifyJob && tool !== state.activeTool) return
     const next = state.activeTool === tool && tool !== 'view' ? 'view' : tool
     if (next === state.activeTool) return
 
@@ -375,6 +435,110 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     syncReadout()
   }
 
+  function setSimplifyMode(mode: 'percent' | 'triangles'): void {
+    if (mode === state.simplifyMode) return
+    if (mode === 'triangles') {
+      state.simplifyTriangles = simplifyTargetTriangles.value
+    } else if (state.triangleCount > 0) {
+      state.simplifyPercent = (state.simplifyTriangles / state.triangleCount) * 100
+    }
+    state.simplifyMode = mode
+  }
+
+  function setSimplifyPercent(value: number): void {
+    if (state.triangleCount < 5 || !Number.isFinite(value)) return
+    const percent = Math.min(99, Math.max(0.5, value))
+    state.simplifyPercent = percent
+    state.simplifyTriangles = Math.max(
+      4,
+      Math.min(state.triangleCount - 1, Math.round((state.triangleCount * percent) / 100)),
+    )
+  }
+
+  function setSimplifyTriangles(value: number): void {
+    if (state.triangleCount < 5 || !Number.isFinite(value)) return
+    const target = Math.max(4, Math.min(state.triangleCount - 1, Math.round(value)))
+    state.simplifyTriangles = target
+    state.simplifyPercent = (target / state.triangleCount) * 100
+  }
+
+  async function applySimplification(): Promise<void> {
+    const activeViewer = viewer.value
+    if (!activeViewer || !state.hasModel || state.simplifyJob || !canApplySimplify.value) return
+
+    const sourcePositions = activeViewer.getOriginalPositions()
+    if (!sourcePositions) return
+
+    const sourceTriangles = state.triangleCount
+    const targetTriangles = simplifyTargetTriangles.value
+    const startedAt = Date.now()
+    state.simplifyJob = { phase: 'weld', fraction: null, startedAt }
+
+    const job = simplifyInWorker(sourcePositions, targetTriangles, (progress) => {
+      if (!state.simplifyJob) return
+      state.simplifyJob = {
+        phase: progress.phase,
+        fraction: progress.fraction,
+        startedAt,
+      }
+    })
+    simplifyCancel = job.cancel
+
+    try {
+      const simplified = await job.promise
+      const elapsed = Date.now() - startedAt
+      activeViewer.showSimplified(simplified)
+      state.displayedTriangles = simplified.triangleCount
+      state.simplified = true
+      state.simplifiedPercent =
+        sourceTriangles > 0 ? (simplified.triangleCount / sourceTriangles) * 100 : 100
+      state.simplifyLastMs = elapsed
+
+      resetPicks()
+      updateCurrentBounds()
+      syncReadout()
+      notify(
+        `Simplified to ${formatCount(simplified.triangleCount)} triangles ` +
+          `(${formatNumber(state.simplifiedPercent, 1)}%) in ${(elapsed / 1000).toFixed(1)} s.`,
+        'success',
+      )
+    } catch (error) {
+      if (!(error instanceof SimplifyCancelledError)) {
+        notify(
+          error instanceof Error ? error.message : 'Simplification failed.',
+          'error',
+        )
+      }
+    } finally {
+      state.simplifyJob = null
+      simplifyCancel = null
+    }
+  }
+
+  function cancelSimplification(): void {
+    if (!simplifyCancel) return
+    const cancel = simplifyCancel
+    simplifyCancel = null
+    state.simplifyJob = null
+    cancel()
+    notify('Simplification cancelled.', 'info')
+  }
+
+  function revertSimplification(): void {
+    const activeViewer = viewer.value
+    if (!activeViewer || !state.simplified || state.simplifyJob) return
+
+    activeViewer.showOriginal()
+    state.simplified = false
+    state.simplifiedPercent = 100
+    state.displayedTriangles = state.triangleCount
+    state.simplifyLastMs = null
+    resetPicks()
+    updateCurrentBounds()
+    syncReadout()
+    notify('Full-resolution mesh restored.', 'info')
+  }
+
   function beginNumericEdit(label: string): void {
     if (numericStartPose || !viewer.value) return
     numericStartPose = viewer.value.getPose()
@@ -523,8 +687,8 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
 
   async function save(): Promise<void> {
     const activeViewer = viewer.value
-    const positions = rawPositions.value
-    if (!activeViewer || !positions || state.busy) return
+    const positions = activeViewer?.getActivePositions() ?? null
+    if (!activeViewer || !positions || state.busy || state.simplifyJob) return
 
     state.busy = { label: 'Preparing STL', progress: null }
     try {
@@ -534,7 +698,10 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
       })
 
       const blob = new Blob([buffer], { type: 'model/stl' })
-      const fileName = alignedFileName(state.fileName)
+      const fileName = alignedFileName(
+        state.fileName,
+        state.simplified ? state.simplifiedPercent : null,
+      )
       downloadBlob(blob, fileName)
       notify(
         `${fileName} saved — ${formatCount(triangleCount)} triangles, ${formatBytes(blob.size)}.`,
@@ -676,6 +843,10 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     currentSizeLabel,
     sourceSizeLabel,
     transformLabel,
+    displayedBytes,
+    simplifyTargetTriangles,
+    canApplySimplify,
+    canRevertSimplify,
     openFile,
     selectTool,
     closeTool,
@@ -695,6 +866,12 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     resetOrientation,
     resetPivot,
     resetTransform,
+    setSimplifyMode,
+    setSimplifyPercent,
+    setSimplifyTriangles,
+    applySimplification,
+    cancelSimplification,
+    revertSimplification,
     setTargetPlane,
     setDropToZero,
     setSnapRotate,

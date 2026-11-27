@@ -9,12 +9,13 @@ defineProps<{
 
 const emit = defineEmits<{ select: [tool: ToolId] }>()
 
-const tools: Array<{ id: ToolId; label: string }> = [
+const tools: Array<{ id: ToolId; label: string; separated?: boolean }> = [
   { id: 'center', label: 'Center' },
   { id: 'alignXY', label: 'Align XY' },
   { id: 'alignXZYZ', label: 'XZ / YZ' },
   { id: 'rotate', label: 'Rotate' },
   { id: 'translate', label: 'Translate' },
+  { id: 'simplify', label: 'Simplify', separated: true },
 ]
 </script>
 
@@ -23,6 +24,7 @@ const tools: Array<{ id: ToolId; label: string }> = [
     <button
       type="button"
       :class="{ active: active === 'view' }"
+      :disabled="disabled"
       @click="emit('select', 'view')"
     >
       <ToolIcon name="view" />
@@ -31,16 +33,17 @@ const tools: Array<{ id: ToolId; label: string }> = [
 
     <div class="rail-sep" />
 
-    <button
-      v-for="tool in tools"
-      :key="tool.id"
-      type="button"
-      :class="{ active: active === tool.id }"
-      :disabled="disabled"
-      @click="emit('select', tool.id)"
-    >
-      <ToolIcon :name="tool.id" />
-      <span>{{ tool.label }}</span>
-    </button>
+    <template v-for="tool in tools" :key="tool.id">
+      <div v-if="tool.separated" class="rail-sep" />
+      <button
+        type="button"
+        :class="{ active: active === tool.id }"
+        :disabled="disabled"
+        @click="emit('select', tool.id)"
+      >
+        <ToolIcon :name="tool.id" />
+        <span>{{ tool.label }}</span>
+      </button>
+    </template>
   </nav>
 </template>

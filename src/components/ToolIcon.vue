@@ -73,6 +73,20 @@ defineProps<{ name: ToolId }>()
   </svg>
 
   <svg
+    v-else-if="name === 'simplify'"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M12 3.5 21 20H3z" />
+    <path d="M7.5 12h9M12 3.5V20" stroke-width="1" />
+  </svg>
+
+  <svg
     v-else
     viewBox="0 0 24 24"
     fill="none"

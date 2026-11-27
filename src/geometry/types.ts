@@ -18,12 +18,19 @@ export interface ParsedGeometry {
   bvh: SerializedBvh | null
 }
 
-export type WorkerPhase = 'parse' | 'normals' | 'bvh' | 'write'
+export type WorkerPhase = 'parse' | 'weld' | 'simplify' | 'normals' | 'bvh' | 'write'
 
 export interface ParseRequest {
   type: 'parse'
   id: number
   buffer: ArrayBuffer
+}
+
+export interface SimplifyRequest {
+  type: 'simplify'
+  id: number
+  positions: Float32Array
+  targetTriangles: number
 }
 
 export interface ExportRequest {
@@ -34,7 +41,7 @@ export interface ExportRequest {
   matrix: number[]
 }
 
-export type WorkerRequest = ParseRequest | ExportRequest
+export type WorkerRequest = ParseRequest | SimplifyRequest | ExportRequest
 
 export interface WorkerProgress {
   type: 'progress'
@@ -46,6 +53,12 @@ export interface WorkerProgress {
 
 export interface WorkerParsed {
   type: 'parsed'
+  id: number
+  payload: ParsedGeometry
+}
+
+export interface WorkerSimplified {
+  type: 'simplified'
   id: number
   payload: ParsedGeometry
 }
@@ -63,4 +76,9 @@ export interface WorkerFailed {
   message: string
 }
 
-export type WorkerResponse = WorkerProgress | WorkerParsed | WorkerExported | WorkerFailed
+export type WorkerResponse =
+  | WorkerProgress
+  | WorkerParsed
+  | WorkerSimplified
+  | WorkerExported
+  | WorkerFailed

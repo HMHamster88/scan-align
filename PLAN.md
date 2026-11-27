@@ -470,11 +470,41 @@ record.
 - 249 MB / 4.98M-triangle scan loads and renders at 60 fps with the gizmo active.
 - Perspective/orthographic switch preserves the view; picking, markers, labels, orbit,
   zoom and the transform gizmo work in both projections.
-- `npm run typecheck`, 21 unit tests, and `npm run build` pass.
+- `npm run typecheck`, 25 unit tests, and `npm run build` pass.
 
 **Mockups**
 
 - `C:\Users\HMHamster\AppData\Local\Temp\opencode\scan-align-ui-mockups\index.html`
 - Six states (View, Center, Align XY, Align XZ/YZ, Rotate, Translate).
 - Kept outside the repository; not added to git.
+
+---
+
+## 14. Simplify tool (implemented)
+
+- Rail item after a divider: a geometry operation, not a transform.
+- Targets are **percent of the original** or an absolute triangle count; presets
+  50 / 25 / 10 / 5 / 2%.
+- Runs in the existing STL worker using meshopt's `generatePositionRemap` for welding
+  and three's `SimplifyModifier` (meshoptimizer WASM). `mergeVertices` cannot weld
+  15M soup vertices because of V8's object property limit, so the meshopt remap is
+  required before calling the modifier.
+- The viewport stays interactive during the job (orbit/zoom/Fit); other tools, Open
+  and Save are locked. The panel shows phase + elapsed + Cancel.
+- On completion the simplified geometry replaces the displayed mesh, its BVH is
+  rebuilt, and the pose is preserved. The original full-resolution mesh is retained.
+- `Revert to full resolution` restores the original geometry and picking index; the
+  transform is unchanged.
+- Saving uses the displayed mesh; the filename gets a suffix such as
+  `_aligned_10pct.stl`. Simplification is not added to the transform undo history.
+- Browser verification:
+  - MiPhone: 248,454 → 24,829 triangles (10.0%) in 0.5 s; revert and save
+    (`MiPhone_aligned_10pct.stl`, 1.2 MB) work.
+  - Mesh_PumpController: 4,980,330 → 497,552 triangles (10.0%) in 13.0 s at 60 fps
+    while the worker runs; cancel leaves the current mesh untouched.
+- The target percentage is relative to the original scan; re-simplifying always starts
+  from the full-resolution source.
+- Peak worker memory for the 249 MB scan is roughly 1–2 GB; the UI warns for large
+  sources.
+
 

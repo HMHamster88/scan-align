@@ -23,14 +23,22 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`
 }
 
-export function alignedFileName(fileName: string): string {
-  return `${fileName.replace(/\.stl$/i, '')}_aligned.stl`
+export function alignedFileName(fileName: string, percent: number | null = null): string {
+  const base = fileName.replace(/\.stl$/i, '')
+  if (percent === null) return `${base}_aligned.stl`
+  const rounded = Math.round(percent * 10) / 10
+  const label = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+  return `${base}_aligned_${label}pct.stl`
 }
 
-export function phaseLabel(phase: 'parse' | 'normals' | 'bvh' | 'write'): string {
+export function phaseLabel(phase: 'parse' | 'weld' | 'simplify' | 'normals' | 'bvh' | 'write'): string {
   switch (phase) {
     case 'parse':
       return 'Reading triangles'
+    case 'weld':
+      return 'Welding vertices'
+    case 'simplify':
+      return 'Simplifying mesh'
     case 'normals':
       return 'Computing normals'
     case 'bvh':
