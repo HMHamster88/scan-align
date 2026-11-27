@@ -21,6 +21,7 @@ const emit = defineEmits<{ close: [] }>()
             <li><strong>Align XZ / YZ</strong> — pick 2 points on an edge; square it to X or Y.</li>
             <li><strong>Rotate</strong> — drag a ring, or set an absolute orientation.</li>
             <li><strong>Translate</strong> — drag an axis/plane handle, or set an absolute pivot position.</li>
+            <li><strong>Simplify</strong> — reduce the triangle count in the background; revert restores the full mesh.</li>
           </ul>
         </section>
 
@@ -42,7 +43,7 @@ const emit = defineEmits<{ close: [] }>()
           <dl class="help-keys">
             <dt>V / C</dt><dd>View / Center</dd>
             <dt>1 / 2</dt><dd>Align XY / Align XZ-YZ</dd>
-            <dt>3 / 4</dt><dd>Rotate / Translate</dd>
+            <dt>3 / 4 / 5</dt><dd>Rotate / Translate / Simplify</dd>
             <dt>Ctrl+Z / Ctrl+Shift+Z</dt><dd>Undo / redo</dd>
             <dt>Delete</dt><dd>Clear the current picks</dd>
           </dl>
