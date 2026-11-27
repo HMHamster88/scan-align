@@ -6,7 +6,7 @@ alignment and export all run client-side.
 - **Repo:** `git@github.com:HMHamster88/scan-align.git`
 - **Stack:** Vue 3 + TypeScript + Vite + three.js + `three-mesh-bvh`
 - **Runtime:** static files on GitHub Pages, no server, no uploads
-- **Status:** planned / scaffold started
+- **Status:** implemented (v1), pending first deploy
 
 ---
 
@@ -205,32 +205,30 @@ scan-align/
    │  ├─ HelpOverlay.vue
    │  └─ ToastStack.vue
    ├─ viewer/
-   │  ├─ ScanViewer.ts           # scene, camera, controls, render loop, fit
-   │  ├─ picking.ts              # BVH raycast install, click-vs-drag detection
-   │  ├─ markers.ts              # screen-sized point markers, preview geometry
-   │  └─ scene.ts                # grid, axes, lights, labels
+   │  ├─ ScanViewer.ts           # scene, camera, controls, picking, render loop, fit
+   │  ├─ environment.ts          # grid, axes, labels
+   │  └─ markers.ts              # screen-sized point markers, preview geometry
    ├─ geometry/
    │  ├─ stl.ts                  # binary + ASCII parse, normals, binary write
    │  ├─ stl.worker.ts           # parse + BVH build; export transform
+   │  ├─ api.ts                  # worker client
    │  └─ types.ts                # parsed/serialized payloads
    ├─ align/
-   │  ├─ center.ts
+   │  ├─ bounds.ts               # bounds, center, transformed bounds
    │  ├─ plane.ts                # 3-point alignment + validation
    │  ├─ yaw.ts                  # XZ/YZ square-up
    │  └─ types.ts
    ├─ workflow/
-   │  ├─ useWorkflow.ts          # reactive state machine + actions
+   │  ├─ useScanAlign.ts         # reactive state machine + actions
    │  └─ types.ts
    ├─ utils/
    │  ├─ format.ts               # numbers, bytes, file names
    │  └─ download.ts             # Blob download
-   └─ styles.css
+   └─ style.css
 └─ tests/
-   ├─ plane.test.ts
-   ├─ yaw.test.ts
-   ├─ center.test.ts
-   ├─ stl.test.ts
-   └─ fixtures.ts
+   ├─ alignment.test.ts
+   ├─ bvh.test.ts
+   └─ stl.test.ts
 ```
 
 ### State machine (Vue composable)
@@ -382,13 +380,25 @@ export default defineConfig({
 - [x] Inspect sample scans; confirm sizes/triangle counts and QA targets
 - [x] Confirm stack/decisions (Vue, rotation-only, dark UI, repo URL)
 - [x] Initialize npm project and install dependencies
-- [ ] Scaffold Vite + Vue + TS, tsconfigs, base styles, Pages workflow, README
-- [ ] STL parse/worker + viewer (Z-up, grid, lights, OrbitControls, fit) + auto-center
-- [ ] Picking, markers, preview, 3-point plane alignment, validation
-- [ ] XZ/YZ square-up, flip, drop-to-Z=0, undo/clear
-- [ ] Export worker + download + progress
-- [ ] Unit tests, typecheck, performance pass on the 249 MB scan
-- [ ] Git init, remote `origin`, first commit, enable Pages and verify deploy
+- [x] Scaffold Vite + Vue + TS, tsconfigs, base styles, Pages workflow, README
+- [x] STL parse/worker + viewer (Z-up, grid, lights, OrbitControls, fit) + auto-center
+- [x] Picking, markers, preview, 3-point plane alignment, validation
+- [x] XZ/YZ square-up, flip, drop-to-Z=0, undo/clear
+- [x] Export worker + download + progress
+- [x] Unit tests, typecheck, performance pass on the 249 MB scan
+- [x] Git init, remote `origin`, first commits; Pages deploy pending push
+
+### Verified during implementation
+
+- `MiPhone.stl` (248,454 tris): center, 3-point align, YZ square-up, save.
+  Final bounds `88.98 × 172.33 × 20.69` (picks were taken on the uneven back;
+  the plane's measured tilt was 29.7°). Export: 12,422,784 bytes, 248,454 tris,
+  matching the transformed UI bounds.
+- `Mesh_PumpController.stl` (249 MB, 4,980,330 tris): worker parse + BVH restore +
+  render, 60 fps while idle, hover raycast works, export 249,016,584 bytes in 0.82 s.
+- Unit tests: plane/yaw math, bounds, STL parse/write round-trip, BVH serialize/
+  deserialize (including the reordered index).
+
 
 ---
 

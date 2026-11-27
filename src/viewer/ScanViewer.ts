@@ -1,0 +1,423 @@
+import {
+  AmbientLight,
+  Box3,
+  BufferAttribute,
+  BufferGeometry,
+  DirectionalLight,
+  DoubleSide,
+  Group,
+  HemisphereLight,
+  MathUtils,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  MOUSE,
+  Object3D,
+  PerspectiveCamera,
+  Raycaster,
+  Scene,
+  Sphere,
+  TOUCH,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh'
+import { transformedBounds } from '../align/bounds'
+import type { Bounds3, Vec3 } from '../align/types'
+import type { ParsedGeometry } from '../geometry/types'
+import { SceneEnvironment } from './environment'
+import { MarkerLayer } from './markers'
+
+Mesh.prototype.raycast = acceleratedRaycast
+
+const CAMERA_DIRECTION = new Vector3(1, -1, 0.72).normalize()
+
+export class ScanViewer {
+  onPick: ((point: Vec3) => void) | null = null
+  onHover: ((point: Vec3 | null) => void) | null = null
+
+  private readonly host: HTMLElement
+  private readonly renderer: WebGLRenderer
+  private readonly scene = new Scene()
+  private readonly camera: PerspectiveCamera
+  private readonly controls: OrbitControls
+  private readonly environment: SceneEnvironment
+  private readonly markers = new MarkerLayer()
+  private readonly modelGroup = new Group()
+  private readonly headlight = new DirectionalLight(0xffffff, 1.6)
+  private readonly headlightTarget = new Object3D()
+  private readonly raycaster = new Raycaster()
+  private readonly pointerNdc = new Vector2()
+  private readonly resizeObserver: ResizeObserver
+
+  private mesh: Mesh | null = null
+  private material: MeshStandardMaterial | null = null
+  private positions: Float32Array | null = null
+  private geometryBounds: Box3 | null = null
+  private sourceBounds: Bounds3 | null = null
+  private transform = new Matrix4()
+
+  private pickEnabled = false
+  private pointerDown: { x: number; y: number; time: number } | null = null
+  private hoverScreen: { x: number; y: number } | null = null
+  private hoverDirty = false
+  private lastHover: Vec3 | null = null
+
+  constructor(host: HTMLElement) {
+    this.host = host
+    this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    this.renderer.setClearColor(0x0f1115, 1)
+    this.renderer.domElement.className = 'scan-canvas'
+    host.appendChild(this.renderer.domElement)
+
+    this.camera = new PerspectiveCamera(45, 1, 0.01, 100000)
+    this.camera.up.set(0, 0, 1)
+    this.camera.position.set(120, -120, 90)
+
+    this.scene.add(new AmbientLight(0xffffff, 0.35))
+    this.scene.add(new HemisphereLight(0xdfe8ff, 0x14171d, 1.8))
+    this.headlight.target = this.headlightTarget
+    this.scene.add(this.headlight)
+    this.scene.add(this.headlightTarget)
+
+    this.modelGroup.matrixAutoUpdate = false
+    this.scene.add(this.modelGroup)
+    this.scene.add(this.markers.group)
+    this.environment = new SceneEnvironment(this.scene)
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement)
+    this.controls.enableDamping = true
+    this.controls.dampingFactor = 0.12
+    this.controls.screenSpacePanning = true
+    this.controls.rotateSpeed = 0.85
+    this.controls.zoomSpeed = 0.9
+    this.controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }
+    this.controls.touches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }
+
+    const canvas = this.renderer.domElement
+    canvas.addEventListener('pointerdown', this.handlePointerDown)
+    canvas.addEventListener('pointerup', this.handlePointerUp)
+    canvas.addEventListener('pointercancel', this.handlePointerCancel)
+    canvas.addEventListener('pointermove', this.handlePointerMove)
+    canvas.addEventListener('pointerleave', this.handlePointerLeave)
+
+    this.resizeObserver = new ResizeObserver(() => this.resize())
+    this.resizeObserver.observe(host)
+    this.resize()
+
+    this.renderer.setAnimationLoop(() => this.render())
+  }
+
+  load(parsed: ParsedGeometry): void {
+    this.clearModel()
+
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new BufferAttribute(parsed.positions, 3))
+    geometry.setAttribute('normal', new BufferAttribute(parsed.normals, 3))
+    geometry.boundingBox = new Box3(
+      new Vector3(parsed.bounds.min.x, parsed.bounds.min.y, parsed.bounds.min.z),
+      new Vector3(parsed.bounds.max.x, parsed.bounds.max.y, parsed.bounds.max.z),
+    )
+    geometry.boundingSphere = new Sphere(
+      geometry.boundingBox.getCenter(new Vector3()),
+      geometry.boundingBox.getSize(new Vector3()).length() / 2,
+    )
+
+    if (parsed.bvh) {
+      try {
+        // The BVH build also produced a reordered triangle index; the geometry
+        // must use it or the tree's leaf references point at the wrong triangles.
+        geometry.boundsTree = MeshBVH.deserialize(parsed.bvh, geometry)
+      } catch (error) {
+        console.error('Scan Align: could not restore the picking index.', error)
+      }
+    }
+
+    const material = new MeshStandardMaterial({
+      color: 0xb8bec9,
+      roughness: 0.82,
+      metalness: 0.02,
+      side: DoubleSide,
+    })
+    const mesh = new Mesh(geometry, material)
+    this.modelGroup.add(mesh)
+
+    this.mesh = mesh
+    this.material = material
+    this.positions = parsed.positions
+    this.geometryBounds = geometry.boundingBox.clone()
+    this.sourceBounds = parsed.bounds
+
+    this.transform.makeTranslation(
+      -parsed.bounds.center.x,
+      -parsed.bounds.center.y,
+      -parsed.bounds.center.z,
+    )
+    this.syncTransform()
+    this.environment.rebuild(parsed.bounds)
+    this.markers.setPoints([], [])
+    this.markers.setPreview([])
+    this.markers.setHover(null)
+    this.fitView()
+  }
+
+  fitView(): void {
+    if (!this.geometryBounds) return
+
+    const box = this.geometryBounds.clone().applyMatrix4(this.transform)
+    const size = box.getSize(new Vector3())
+    const center = box.getCenter(new Vector3())
+    const radius = Math.max(size.length() / 2, 1e-4)
+
+    const vFov = MathUtils.degToRad(this.camera.fov)
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(this.camera.aspect, 0.1))
+    const fitFov = Math.min(vFov, hFov)
+    const distance = (radius / Math.sin(fitFov / 2)) * 1.12
+
+    this.camera.position.copy(center).addScaledVector(CAMERA_DIRECTION, distance)
+    this.controls.target.copy(center)
+    this.camera.near = Math.max(radius / 8000, 0.001)
+    this.camera.far = Math.max(distance * 20 + radius * 40, this.camera.near * 100)
+    this.camera.updateProjectionMatrix()
+    this.controls.minDistance = Math.max(radius * 0.01, 0.001)
+    this.controls.maxDistance = Math.max(distance * 12, radius * 40)
+    this.controls.update()
+  }
+
+  applyRotation(rotation: Matrix4): void {
+    this.setTransform(rotation.clone().multiply(this.transform))
+  }
+
+  translate(x: number, y: number, z: number): void {
+    const translation = new Matrix4().makeTranslation(x, y, z)
+    this.setTransform(translation.multiply(this.transform))
+  }
+
+  setTransform(matrix: Matrix4): void {
+    this.transform.copy(matrix)
+    this.syncTransform()
+  }
+
+  getTransform(): Matrix4 {
+    return this.transform.clone()
+  }
+
+  getTransformElements(): number[] {
+    return this.transform.toArray()
+  }
+
+  resetToCentered(): void {
+    if (!this.sourceBounds) return
+    this.setTransform(
+      new Matrix4().makeTranslation(
+        -this.sourceBounds.center.x,
+        -this.sourceBounds.center.y,
+        -this.sourceBounds.center.z,
+      ),
+    )
+  }
+
+  recenter(): void {
+    if (!this.positions) return
+    const bounds = transformedBounds(this.positions, this.transform)
+    this.translate(-bounds.center.x, -bounds.center.y, -bounds.center.z)
+  }
+
+  flip180(): void {
+    if (!this.geometryBounds) return
+    const center = this.geometryBounds
+      .clone()
+      .applyMatrix4(this.transform)
+      .getCenter(new Vector3())
+
+    const pivot = new Matrix4()
+      .makeTranslation(center.x, center.y, center.z)
+      .multiply(new Matrix4().makeRotationX(Math.PI))
+      .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z))
+
+    this.applyRotation(pivot)
+  }
+
+  measureBounds(): Bounds3 | null {
+    if (!this.positions) return null
+    return transformedBounds(this.positions, this.transform)
+  }
+
+  getWorldCenter(): Vec3 {
+    if (!this.geometryBounds) return { x: 0, y: 0, z: 0 }
+    const center = this.geometryBounds
+      .clone()
+      .applyMatrix4(this.transform)
+      .getCenter(new Vector3())
+    return { x: center.x, y: center.y, z: center.z }
+  }
+
+  getSourceBounds(): Bounds3 | null {
+    return this.sourceBounds
+  }
+
+  setPickEnabled(enabled: boolean): void {
+    this.pickEnabled = enabled
+    if (!enabled) {
+      this.markers.setHover(null)
+      this.emitHover(null)
+    }
+  }
+
+  setPoints(points: Vec3[], colors: string[]): void {
+    this.markers.setPoints(points, colors)
+  }
+
+  setPreview(points: Vec3[]): void {
+    this.markers.setPreview(points)
+  }
+
+  dispose(): void {
+    this.renderer.setAnimationLoop(null)
+    this.controls.dispose()
+    this.resizeObserver.disconnect()
+
+    const canvas = this.renderer.domElement
+    canvas.removeEventListener('pointerdown', this.handlePointerDown)
+    canvas.removeEventListener('pointerup', this.handlePointerUp)
+    canvas.removeEventListener('pointercancel', this.handlePointerCancel)
+    canvas.removeEventListener('pointermove', this.handlePointerMove)
+    canvas.removeEventListener('pointerleave', this.handlePointerLeave)
+
+    this.clearModel()
+    this.markers.dispose()
+    this.environment.dispose()
+    this.renderer.dispose()
+    canvas.remove()
+  }
+
+  private syncTransform(): void {
+    this.modelGroup.matrix.copy(this.transform)
+    this.modelGroup.matrixWorldNeedsUpdate = true
+    this.scene.updateMatrixWorld(true)
+  }
+
+  private clearModel(): void {
+    if (this.mesh) {
+      this.modelGroup.remove(this.mesh)
+      this.mesh.geometry.dispose()
+      this.material?.dispose()
+    }
+    this.mesh = null
+    this.material = null
+    this.positions = null
+    this.geometryBounds = null
+    this.sourceBounds = null
+    this.markers.setPoints([], [])
+    this.markers.setPreview([])
+    this.markers.setHover(null)
+  }
+
+  private render(): void {
+    this.controls.update()
+    this.headlight.position.copy(this.camera.position)
+    this.headlightTarget.position.copy(this.controls.target)
+
+    this.processHover()
+
+    const height = this.renderer.domElement.clientHeight
+    this.markers.update(this.camera, height, this.camera.fov)
+    this.environment.update(this.camera, height, this.camera.fov)
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  private resize(): void {
+    const width = this.host.clientWidth
+    const height = this.host.clientHeight
+    if (width <= 0 || height <= 0) return
+    this.renderer.setSize(width, height, false)
+    this.camera.aspect = width / height
+    this.camera.updateProjectionMatrix()
+  }
+
+  private processHover(): void {
+    if (!this.hoverDirty) return
+    this.hoverDirty = false
+
+    if (!this.pickEnabled || !this.mesh || !this.hoverScreen || this.pointerDown) {
+      this.markers.setHover(null)
+      this.emitHover(null)
+      return
+    }
+
+    const point = this.raycastAt(this.hoverScreen.x, this.hoverScreen.y)
+    this.markers.setHover(point)
+    this.emitHover(point)
+  }
+
+  private raycastAt(clientX: number, clientY: number): Vec3 | null {
+    if (!this.mesh) return null
+    const canvas = this.renderer.domElement
+    const rect = canvas.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+
+    this.pointerNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    )
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera)
+    this.raycaster.firstHitOnly = true
+
+    const hits = this.raycaster.intersectObject(this.mesh, false)
+    if (hits.length === 0) return null
+    const point = hits[0].point
+    return { x: point.x, y: point.y, z: point.z }
+  }
+
+  private emitHover(point: Vec3 | null): void {
+    if (samePoint(this.lastHover, point)) return
+    this.lastHover = point
+    this.onHover?.(point)
+  }
+
+  private readonly handlePointerDown = (event: PointerEvent): void => {
+    if (event.button === 0) {
+      this.pointerDown = { x: event.clientX, y: event.clientY, time: performance.now() }
+      this.controls.mouseButtons.LEFT = event.shiftKey ? MOUSE.PAN : MOUSE.ROTATE
+    }
+  }
+
+  private readonly handlePointerUp = (event: PointerEvent): void => {
+    const down = this.pointerDown
+    this.pointerDown = null
+    if (!down || event.button !== 0) return
+    if (!this.pickEnabled || !this.mesh) return
+
+    const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y)
+    const elapsed = performance.now() - down.time
+    if (moved > 5 || elapsed > 700) return
+
+    const point = this.raycastAt(event.clientX, event.clientY)
+    if (point) this.onPick?.(point)
+  }
+
+  private readonly handlePointerCancel = (): void => {
+    this.pointerDown = null
+  }
+
+  private readonly handlePointerMove = (event: PointerEvent): void => {
+    if (!this.pickEnabled) return
+    this.hoverScreen = { x: event.clientX, y: event.clientY }
+    this.hoverDirty = true
+  }
+
+  private readonly handlePointerLeave = (): void => {
+    this.hoverScreen = null
+    this.hoverDirty = true
+    this.markers.setHover(null)
+    this.emitHover(null)
+  }
+}
+
+function samePoint(a: Vec3 | null, b: Vec3 | null): boolean {
+  if (!a || !b) return a === b
+  return Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.z - b.z) < 1e-6
+}
