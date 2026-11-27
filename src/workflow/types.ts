@@ -1,7 +1,7 @@
 import type { Bounds3, SquarePlane, Vec3 } from '../align/types'
 import type { StlFormat } from '../geometry/types'
 
-export type Stage = 'empty' | 'ready' | 'planeAligned' | 'yawAligned'
+export type ToolId = 'view' | 'center' | 'alignXY' | 'alignXZYZ' | 'rotate' | 'translate'
 
 export interface BusyState {
   label: string
@@ -15,8 +15,12 @@ export interface Toast {
   tone: 'info' | 'success' | 'error'
 }
 
-export interface WorkflowState {
-  stage: Stage
+export interface HistoryViewEntry {
+  label: string
+}
+
+export interface ToolsState {
+  activeTool: ToolId
   hasModel: boolean
   fileName: string
   fileSize: number
@@ -28,8 +32,20 @@ export interface WorkflowState {
   yawPoints: Vec3[]
   targetPlane: SquarePlane
   dropToZero: boolean
+  snapRotate: boolean
+  snapTranslate: boolean
+  planeApplied: boolean
+  yawApplied: boolean
   planeTilt: number | null
   yawAngle: number | null
+  /** World position of the rotation pivot (the model center). */
+  position: Vec3
+  /** Absolute orientation in degrees, Euler XYZ. */
+  orientation: Vec3
+  /** Approximate current AABB center, used by the Center tool readout. */
+  centerOffset: Vec3 | null
+  history: HistoryViewEntry[]
+  historyIndex: number
   busy: BusyState | null
   hover: Vec3 | null
 }

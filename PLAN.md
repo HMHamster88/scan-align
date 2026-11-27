@@ -6,7 +6,7 @@ alignment and export all run client-side.
 - **Repo:** `git@github.com:HMHamster88/scan-align.git`
 - **Stack:** Vue 3 + TypeScript + Vite + three.js + `three-mesh-bvh`
 - **Runtime:** static files on GitHub Pages, no server, no uploads
-- **Status:** implemented (v1), pending first deploy
+- **Status:** v2 tool-based UI implemented, pending deploy
 
 ---
 
@@ -413,3 +413,63 @@ export default defineConfig({
 - **STL scale/units** are not encoded in the format; dimensions are displayed raw.
 - Worker + BVH serialization compatibility must be verified against
   `three-mesh-bvh@0.10` (serialize/deserialize API checked during implementation).
+
+---
+
+## 13. v2 update — tool-based UI (implemented)
+
+The step wizard was replaced by a tool rail. The sections above are kept as the v1
+record.
+
+**Layout**
+
+- Top bar: undo/redo, Fit, Open, Save STL, Help, file info.
+- Left rail: View, Center, Align XY, Align XZ / YZ, Rotate, Translate.
+- Contextual panel (322 px): the active tool; View shows the live transform + history.
+- Viewport: markers for align tools; rotation rings / translation arrows in gizmos.
+- Status bar: tool hint, hover coordinates, transform summary.
+
+**Confirmed decisions**
+
+- Numeric rotation and translation are **absolute poses** with a Set button.
+- **Center** uses the current axis-aligned bounding-box center.
+- Snap defaults: 15° / 1 unit. Shift inverts the snap toggle while dragging.
+- `Flip 180°` is a shortcut in Align XY, shown after an alignment has been applied.
+- Rotation uses the three axis rings only; the free/outer gizmo rings are hidden.
+
+**Transform model**
+
+- A root group holds `position` + `quaternion`; the mesh is offset by the original
+  bounding-box center. The root origin is the pivot (model center). Export matrix is
+  `root.matrix × translate(−center)`.
+- Alignment rotations pre-multiply the root quaternion (rotation about the pivot);
+  drop-to-Z=0 becomes a world translation computed with the pivot.
+- Absolute rotation is Euler XYZ in degrees; absolute translation is the pivot's world
+  position.
+- Every operation (align, center, flip, Set, gizmo drag) pushes a pose snapshot with
+  its label and alignment flags. Undo/redo restores poses and flags; picks are cleared.
+- Picks belong to the active align tool and are cleared when switching tools or
+  changing the transform. Undo with picks removes the last pick first.
+
+**Gizmos**
+
+- `TransformControls` working in world space, attached to the model root before use.
+- Rotate: X/Y/Z rings; translate: axis arrows and plane handles.
+- OrbitControls are disabled only while a gizmo handle is dragged.
+- Snap 15° / 1 unit; Shift inverts the active toggle.
+
+**Verification**
+
+- Absolute orientation Set (including a comma decimal) and undo/redo work.
+- Translate Set and Center (AABB) work; Center's readout is exact.
+- Export after a rotation + translation produces a binary STL whose bounds match the
+  live transform; 248,454 triangles / 12,422,784 bytes.
+- 249 MB / 4.98M-triangle scan loads and renders at 60 fps with the gizmo active.
+- `npm run typecheck`, 21 unit tests, and `npm run build` pass.
+
+**Mockups**
+
+- `C:\Users\HMHamster\AppData\Local\Temp\opencode\scan-align-ui-mockups\index.html`
+- Six states (View, Center, Align XY, Align XZ/YZ, Rotate, Translate).
+- Kept outside the repository; not added to git.
+

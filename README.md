@@ -1,38 +1,50 @@
 # Scan Align
 
-Browser-based STL scan alignment. Load a scan, center it, flatten a chosen face onto
-the XY plane, square it up against XZ or YZ, and download the aligned STL.
+Browser-based STL scan alignment. Load a scan, use the alignment tools in any order,
+and download the transformed STL.
 
 Everything runs locally in the browser — no server, no uploads. The app is a static
 site published on GitHub Pages.
 
-## Features
+## Tools, not steps
 
-- **STL loading** — binary and ASCII, file picker or drag and drop.
-- **Auto-center** — the model is centered on load so rotations pivot around it.
-- **3-point plane alignment** — rotate so the picked face is parallel to XY. The
-  body is placed above the plane; `Flip 180°` covers the other side. An optional
-  checkbox places the picked plane exactly at `Z = 0`.
-- **2-point square-up** — choose XZ or YZ and rotate the model about Z so a picked
-  edge becomes parallel to X or Y. The shortest rotation is always used.
-- **Camera** — orbit, pan, zoom, and fit view; Z-up coordinates, adaptive grid and
-  axes.
-- **Export** — download `<name>_aligned.stl`; the current transform is baked in and
-  facet normals are recomputed.
-- **Large scans** — parsing and BVH construction run in a worker. A 249 MB /
-  4.98M-triangle scan loads and renders at 60 fps on a desktop GPU.
+The left rail contains the active editing modes. Every tool is available at any
+time, and each operation is applied immediately.
+
+| Tool | What it does |
+|---|---|
+| **View** | Camera and a read-only transform/history panel |
+| **Center** | Moves the current bounding-box center to the world origin |
+| **Align XY** | Pick 3 points on a face; the face becomes horizontal. Optional `Z = 0`; flip shortcut after applying |
+| **Align XZ / YZ** | Pick 2 points on a straight edge; rotate about Z so it is parallel to X (XZ) or Y (YZ) |
+| **Rotate** | Drag an X/Y/Z ring, or enter an **absolute** Euler orientation |
+| **Translate** | Drag an axis arrow/plane handle, or enter an **absolute** pivot position |
+
+- **Pivot:** the model center. Gizmo rotations and numeric orientations turn around
+  this point.
+- **Numeric fields are absolute.** Enter the pose and press Set; they are not deltas.
+  Use dot or comma decimals.
+- **Snap:** 15° rotation / 1 unit translation. Holding Shift inverts the snap toggle
+  while dragging a gizmo.
+- **History:** every operation is recorded; undo/redo in the top bar or the View
+  panel. Clicking a history entry restores that state.
+- **Picks:** point picks belong to the active alignment tool and are cleared when a
+  transform changes or the tool is switched.
 
 ## Workflow
 
-1. **Load** an STL (file picker or drag and drop).
-2. The model is **centered** automatically.
-3. **Align to XY** — click 3 points on the face that should be flat, then `Align`.
-4. **Square up** — choose `XZ` or `YZ`, click 2 points along a straight edge, then
-   `Align`.
-5. **Download** the aligned STL.
+1. **Load** an STL (file picker or drag and drop). The model is centered automatically.
+2. Choose a tool:
+   - **Align XY** — click 3 points, then `Align to XY`.
+   - **Align XZ / YZ** — choose XZ or YZ, click 2 points, then `Align edge`.
+   - **Rotate** — drag a ring or set an absolute orientation.
+   - **Translate** — drag an axis or set an absolute pivot position.
+   - **Center** — recenter the bounding box at any time.
+3. **Save STL** — downloads `<name>_aligned.stl` with the current transform baked in
+   and facet normals recomputed.
 
-If a point is wrong, remove it with `×`, press `Esc`, or clear the step. `Start over`
-returns to the centered, unaligned state.
+The body is placed above the picked plane; use `Flip 180°` in the Align XY panel if
+the part ends up upside down.
 
 ## View controls
 
@@ -41,10 +53,14 @@ returns to the centered, unaligned state.
 | Left drag | Orbit |
 | Right drag / Shift + left drag | Pan |
 | Wheel | Zoom |
+| `V` / `C` | View / Center |
+| `1` / `2` | Align XY / Align XZ-YZ |
+| `3` / `4` | Rotate / Translate |
 | `R` | Fit view |
 | `O` | Open a file |
-| `Esc` / `Ctrl+Z` | Remove the last picked point |
-| `Delete` | Clear the current step's points |
+| `Esc` | Remove the last pick / exit the active tool |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo |
+| `Delete` | Clear the current picks |
 
 ## Development
 
@@ -62,9 +78,11 @@ npm run preview
 ## Notes
 
 - STL is unitless; numbers are displayed without a unit (millimetres are implied).
-- Alignment is rotation-only. The optional `Z = 0` checkbox translates the picked
-  plane onto the grid.
+- Rotation and translation use the model-center pivot. **Center** uses the current
+  axis-aligned bounding-box center, so it can differ slightly from the pivot after a
+  rotation.
 - Very large scans need a lot of memory. Chrome/Edge on desktop is recommended.
+  A 249 MB / 4.98M-triangle scan loads and renders at 60 fps on a desktop GPU.
 
 ## Deployment
 

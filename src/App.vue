@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import AppToolbar from './components/AppToolbar.vue'
+import AlignXYTool from './components/AlignXYTool.vue'
+import AlignXZYZTool from './components/AlignXZYZTool.vue'
+import CenterTool from './components/CenterTool.vue'
 import HelpOverlay from './components/HelpOverlay.vue'
 import ProgressOverlay from './components/ProgressOverlay.vue'
-import StepPanel from './components/StepPanel.vue'
+import RotateTool from './components/RotateTool.vue'
 import ToastStack from './components/ToastStack.vue'
+import ToolRail from './components/ToolRail.vue'
+import TransformSummary from './components/TransformSummary.vue'
+import TranslateTool from './components/TranslateTool.vue'
 import Viewport from './components/Viewport.vue'
+import type { ToolId } from './workflow/types'
 import type { ScanViewer } from './viewer/ScanViewer'
-import { useScanAlign } from './workflow/useScanAlign'
+import { useTools } from './workflow/useTools'
 import { formatNumber } from './utils/format'
 
 const viewerRef = shallowRef<ScanViewer | null>(null)
@@ -19,34 +26,73 @@ let dragDepth = 0
 const {
   state,
   toasts,
+  canUndo,
+  canRedo,
   hint,
   isLargeModel,
   currentSizeLabel,
   sourceSizeLabel,
+  transformLabel,
   openFile,
+  selectTool,
+  closeTool,
   handlePick,
   handleHover,
-  removePlanePoint,
-  clearPlanePoints,
-  removeYawPoint,
-  clearYawPoints,
-  undoLastPoint,
+  removePoint,
   clearActivePoints,
+  undoLastPoint,
   alignPlane,
   alignYaw,
   flip,
-  recenter,
-  redoYaw,
-  startOver,
-  save,
+  centerModel,
+  setOrientation,
+  resetOrientation,
+  setPivotPosition,
+  resetPivot,
+  resetTransform,
   setTargetPlane,
   setDropToZero,
+  setSnapRotate,
+  setSnapTranslate,
+  undo,
+  redo,
+  goToHistory,
+  save,
   dismissToast,
-  stageLabel,
   notify,
-} = useScanAlign(viewerRef)
+} = useTools(viewerRef)
 
-const canReset = computed(() => state.hasModel && state.stage !== 'ready')
+const toolLabels: Record<ToolId, string> = {
+  view: 'View',
+  center: 'Center',
+  alignXY: 'Align XY',
+  alignXZYZ: 'Align XZ / YZ',
+  rotate: 'Rotate',
+  translate: 'Translate',
+}
+
+const activeToolLabel = computed(() => toolLabels[state.activeTool])
+
+const hudHint = computed(() => {
+  switch (state.activeTool) {
+    case 'view':
+      return 'left drag orbit · right drag pan · wheel zoom'
+    case 'center':
+      return 'bounding-box center → world origin'
+    case 'alignXY':
+      return state.planePoints.length < 3
+        ? `click point ${state.planePoints.length + 1} of 3`
+        : '3 / 3 points · press Align'
+    case 'alignXZYZ':
+      return state.yawPoints.length < 2
+        ? `click point ${state.yawPoints.length + 1} of 2`
+        : '2 / 2 points · press Align'
+    case 'rotate':
+      return 'drag a ring · Shift snaps'
+    case 'translate':
+      return 'drag an axis or plane handle'
+  }
+})
 
 function openPicker(): void {
   if (state.busy) return
@@ -93,6 +139,10 @@ function onDrop(event: DragEvent): void {
   if (file) void openFile(file)
 }
 
+function openTool(tool: ToolId): void {
+  if (state.activeTool !== tool) selectTool(tool)
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null
   if (!element) return false
@@ -108,8 +158,13 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
     if (helpOpen.value) {
       helpOpen.value = false
-    } else {
+    } else if (
+      (state.activeTool === 'alignXY' && state.planePoints.length > 0) ||
+      (state.activeTool === 'alignXZYZ' && state.yawPoints.length > 0)
+    ) {
       undoLastPoint()
+    } else if (state.activeTool !== 'view') {
+      closeTool()
     }
     return
   }
@@ -117,17 +172,42 @@ function onKeydown(event: KeyboardEvent): void {
 
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
     event.preventDefault()
-    undoLastPoint()
+    if (event.shiftKey) redo()
+    else undo()
     return
   }
   if (event.ctrlKey || event.metaKey || event.altKey) return
 
-  if (event.key === 'r' || event.key === 'R') {
-    fitView()
-  } else if (event.key === 'o' || event.key === 'O') {
-    openPicker()
-  } else if (event.key === 'Delete') {
-    clearActivePoints()
+  switch (event.key.toLowerCase()) {
+    case 'v':
+      openTool('view')
+      break
+    case 'c':
+      openTool('center')
+      break
+    case '1':
+      openTool('alignXY')
+      break
+    case '2':
+      openTool('alignXZYZ')
+      break
+    case '3':
+      openTool('rotate')
+      break
+    case '4':
+      openTool('translate')
+      break
+    case 'r':
+      fitView()
+      break
+    case 'o':
+      openPicker()
+      break
+    case 'delete':
+      clearActivePoints()
+      break
+    default:
+      break
   }
 }
 
@@ -154,46 +234,105 @@ onBeforeUnmount(() => {
       :triangle-count="state.triangleCount"
       :file-size="state.fileSize"
       :format="state.format"
-      :stage-label="stageLabel(state.stage)"
-      :can-reset="canReset"
       :busy="!!state.busy"
+      :can-undo="canUndo"
+      :can-redo="canRedo"
       @open="openPicker"
       @fit="fitView"
       @save="save"
-      @reset="startOver"
+      @undo="undo"
+      @redo="redo"
       @help="helpOpen = true"
     />
 
     <div class="workspace">
-      <StepPanel
-        :stage="state.stage"
-        :has-model="state.hasModel"
-        :file-name="state.fileName"
-        :triangle-count="state.triangleCount"
-        :format="state.format"
-        :source-size-label="sourceSizeLabel"
-        :current-size-label="currentSizeLabel"
-        :plane-points="state.planePoints"
-        :yaw-points="state.yawPoints"
-        :target-plane="state.targetPlane"
-        :drop-to-zero="state.dropToZero"
-        :plane-tilt="state.planeTilt"
-        :yaw-angle="state.yawAngle"
-        :busy="!!state.busy"
-        @center="recenter"
-        @align-plane="alignPlane"
-        @clear-plane="clearPlanePoints"
-        @remove-plane-point="removePlanePoint"
-        @set-target-plane="setTargetPlane"
-        @set-drop-to-zero="setDropToZero"
-        @flip="flip"
-        @redo-plane="startOver"
-        @align-yaw="alignYaw"
-        @clear-yaw="clearYawPoints"
-        @remove-yaw-point="removeYawPoint"
-        @redo-yaw="redoYaw"
-        @save="save"
-      />
+      <div class="tool-dock">
+        <ToolRail
+          :active="state.activeTool"
+          :disabled="!state.hasModel || !!state.busy"
+          @select="selectTool"
+        />
+
+        <TransformSummary
+          v-if="state.activeTool === 'view'"
+          :orientation="state.orientation"
+          :position="state.position"
+          :current-size-label="currentSizeLabel"
+          :source-size-label="sourceSizeLabel"
+          :history="state.history"
+          :history-index="state.historyIndex"
+          :can-undo="canUndo"
+          :can-redo="canRedo"
+          @reset="resetTransform"
+          @goto="goToHistory"
+          @undo="undo"
+          @redo="redo"
+        />
+
+        <CenterTool
+          v-else-if="state.activeTool === 'center'"
+          :center-offset="state.centerOffset"
+          :pivot="state.position"
+          :busy="!!state.busy"
+          @center="centerModel"
+          @close="closeTool"
+        />
+
+        <AlignXYTool
+          v-else-if="state.activeTool === 'alignXY'"
+          :points="state.planePoints"
+          :drop-to-zero="state.dropToZero"
+          :plane-applied="state.planeApplied"
+          :plane-tilt="state.planeTilt"
+          :pivot="state.position"
+          :busy="!!state.busy"
+          @remove="removePoint"
+          @clear="clearActivePoints"
+          @align="alignPlane"
+          @set-drop="setDropToZero"
+          @flip="flip"
+          @close="closeTool"
+        />
+
+        <AlignXZYZTool
+          v-else-if="state.activeTool === 'alignXZYZ'"
+          :points="state.yawPoints"
+          :target-plane="state.targetPlane"
+          :yaw-applied="state.yawApplied"
+          :yaw-angle="state.yawAngle"
+          :pivot="state.position"
+          :busy="!!state.busy"
+          @set-plane="setTargetPlane"
+          @remove="removePoint"
+          @clear="clearActivePoints"
+          @align="alignYaw"
+          @close="closeTool"
+        />
+
+        <RotateTool
+          v-else-if="state.activeTool === 'rotate'"
+          :orientation="state.orientation"
+          :snap-rotate="state.snapRotate"
+          :pivot="state.position"
+          :busy="!!state.busy"
+          @apply="setOrientation"
+          @reset="resetOrientation"
+          @set-snap="setSnapRotate"
+          @close="closeTool"
+        />
+
+        <TranslateTool
+          v-else-if="state.activeTool === 'translate'"
+          :position="state.position"
+          :snap-translate="state.snapTranslate"
+          :pivot="state.position"
+          :busy="!!state.busy"
+          @apply="setPivotPosition"
+          @reset="resetPivot"
+          @set-snap="setSnapTranslate"
+          @close="closeTool"
+        />
+      </div>
 
       <main class="viewport-shell">
         <Viewport
@@ -202,9 +341,14 @@ onBeforeUnmount(() => {
           @hover="handleHover"
           @error="onViewerError"
         />
+
         <div v-if="state.hasModel" class="viewport-hud">
-          Left drag orbit · Right drag pan · Wheel zoom
+          <span class="hud-dot" />
+          <b>{{ activeToolLabel }}</b>
+          <span class="hud-sep">·</span>
+          {{ hudHint }}
         </div>
+
         <div v-if="!state.hasModel" class="empty-viewport">
           <div class="empty-card">
             <svg class="empty-mark" viewBox="0 0 24 24" aria-hidden="true">
@@ -220,18 +364,19 @@ onBeforeUnmount(() => {
             </svg>
             <h2>No model loaded</h2>
             <p>Open an STL file, or drop one anywhere in this window.</p>
-            <button type="button" class="btn btn-primary" @click="openPicker">Open STL</button>
+            <button type="button" class="btn primary" @click="openPicker">Open STL</button>
           </div>
         </div>
+
         <div v-if="dragActive" class="drop-overlay">
           <div class="drop-card">Drop the STL to open it</div>
         </div>
       </main>
     </div>
 
-    <footer class="statusbar">
-      <span class="hint-text">{{ hint }}</span>
-      <span class="status-right">
+    <footer class="status">
+      <span class="hint">{{ hint }}</span>
+      <span class="right">
         <span v-if="isLargeModel" class="large-chip">Large scan</span>
         <span v-if="state.hover" class="coords">
           X {{ formatNumber(state.hover.x) }}
@@ -241,6 +386,7 @@ onBeforeUnmount(() => {
           Z {{ formatNumber(state.hover.z) }}
         </span>
         <span v-else class="coords dim">Surface: —</span>
+        <span class="transform-chip" :title="transformLabel">{{ transformLabel }}</span>
       </span>
     </footer>
 

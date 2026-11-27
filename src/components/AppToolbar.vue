@@ -7,77 +7,100 @@ defineProps<{
   triangleCount: number
   fileSize: number
   format: string | null
-  stageLabel: string
-  canReset: boolean
   busy: boolean
+  canUndo: boolean
+  canRedo: boolean
 }>()
 
 const emit = defineEmits<{
   open: []
   fit: []
   save: []
-  reset: []
+  undo: []
+  redo: []
   help: []
 }>()
 </script>
 
 <template>
-  <header class="toolbar">
+  <header class="topbar">
     <div class="brand">
-      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-        <path
-          d="M12 2.6 21 7.5v9L12 21.4 3 16.5v-9L12 2.6Z"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          stroke-linejoin="round"
-        />
-        <path d="m3.4 7.7 8.6 4.8 8.6-4.8M12 12.5v8.5" fill="none" stroke="currentColor"
-          stroke-width="1.2" stroke-linejoin="round" />
-      </svg>
-      <span class="brand-name">Scan&nbsp;Align</span>
-    </div>
-
-    <div class="file-meta" :class="{ empty: !hasModel }">
-      <template v-if="hasModel">
-        <span class="file-name" :title="fileName">{{ fileName }}</span>
-        <span class="file-stats">
-          {{ formatCount(triangleCount) }} tris
-          <span class="sep">·</span>
-          {{ formatBytes(fileSize) }}
-          <span v-if="format" class="format-chip">{{ format.toUpperCase() }}</span>
-          <span class="stage-chip">{{ stageLabel }}</span>
-        </span>
-      </template>
-      <span v-else class="file-empty">No model loaded</span>
-    </div>
-
-    <div class="toolbar-actions">
-      <button type="button" class="btn" :disabled="busy" @click="emit('open')">
-        Open STL
-      </button>
-      <button type="button" class="btn btn-ghost" :disabled="!hasModel" @click="emit('fit')">
-        Fit view
-      </button>
-      <button
-        type="button"
-        class="btn btn-ghost reset-button"
-        :disabled="!canReset || busy"
-        @click="emit('reset')"
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linejoin="round"
+        aria-hidden="true"
       >
-        Start over
+        <path d="M12 2.6 21 7.5v9L12 21.4 3 16.5v-9L12 2.6Z" />
+        <path d="m3.4 7.7 8.6 4.8 8.6-4.8M12 12.5v8.5" stroke-width="1.1" />
+      </svg>
+      <span>Scan&nbsp;Align</span>
+    </div>
+
+    <div class="filemeta" :class="{ empty: !hasModel }">
+      <template v-if="hasModel">
+        <strong :title="fileName">{{ fileName }}</strong>
+        <small>
+          {{ formatCount(triangleCount) }} tris · {{ formatBytes(fileSize) }}
+          <span v-if="format"> · {{ format.toUpperCase() }}</span>
+        </small>
+      </template>
+      <small v-else>No model loaded</small>
+    </div>
+
+    <div class="actions">
+      <button
+        type="button"
+        class="icon-btn"
+        title="Undo"
+        aria-label="Undo"
+        :disabled="!canUndo || busy"
+        @click="emit('undo')"
+      >
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7.5 5.5 3.5 9.5l4 4" />
+          <path d="M3.5 9.5h8a4.5 4.5 0 0 1 0 9" />
+        </svg>
       </button>
       <button
         type="button"
-        class="btn btn-primary"
+        class="icon-btn"
+        title="Redo"
+        aria-label="Redo"
+        :disabled="!canRedo || busy"
+        @click="emit('redo')"
+      >
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12.5 5.5l4 4-4 4" />
+          <path d="M16.5 9.5h-8a4.5 4.5 0 0 0 0 9" />
+        </svg>
+      </button>
+
+      <span class="vline" />
+
+      <button type="button" class="tb ghost" :disabled="!hasModel" @click="emit('fit')">
+        <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+          stroke-width="1.5" aria-hidden="true">
+          <path d="M7 3H3v4M13 3h4v4M17 13v4h-4M7 17H3v-4" />
+        </svg>
+        Fit
+      </button>
+      <button type="button" class="tb" :disabled="busy" @click="emit('open')">Open</button>
+      <button
+        type="button"
+        class="tb primary"
         :disabled="!hasModel || busy"
         @click="emit('save')"
       >
-        Download STL
+        Save STL
       </button>
       <button
         type="button"
-        class="icon-button help-button"
+        class="icon-btn round"
         title="Help"
         aria-label="Help"
         @click="emit('help')"

@@ -13,14 +13,15 @@ const emit = defineEmits<{ close: [] }>()
 
       <div class="help-body">
         <section>
-          <h3>Workflow</h3>
-          <ol>
-            <li>Open an STL. The model is centered automatically.</li>
-            <li>Pick 3 points on the face that should be flat, then press <strong>Align</strong>.</li>
-            <li>Pick 2 points along a straight edge, choose <strong>XZ</strong> or <strong>YZ</strong>,
-              then press <strong>Align</strong>.</li>
-            <li>Download the aligned STL.</li>
-          </ol>
+          <h3>Tools</h3>
+          <ul>
+            <li><strong>View</strong> — camera only; the panel shows the current transform and history.</li>
+            <li><strong>Center</strong> — put the current bounding-box center at the origin.</li>
+            <li><strong>Align XY</strong> — pick 3 points on a face; it becomes horizontal.</li>
+            <li><strong>Align XZ / YZ</strong> — pick 2 points on an edge; square it to X or Y.</li>
+            <li><strong>Rotate</strong> — drag a ring, or set an absolute orientation.</li>
+            <li><strong>Translate</strong> — drag an axis/plane handle, or set an absolute pivot position.</li>
+          </ul>
         </section>
 
         <section>
@@ -31,24 +32,35 @@ const emit = defineEmits<{ close: [] }>()
             <dt>Wheel</dt><dd>Zoom</dd>
             <dt>R</dt><dd>Fit view</dd>
             <dt>O</dt><dd>Open a file</dd>
-            <dt>Esc / Ctrl+Z</dt><dd>Remove the last point</dd>
+            <dt>Esc</dt><dd>Clear picks / exit the active tool</dd>
           </dl>
         </section>
 
         <section>
-          <h3>Tips</h3>
+          <h3>Tool shortcuts</h3>
+          <dl class="help-keys">
+            <dt>V / C</dt><dd>View / Center</dd>
+            <dt>1 / 2</dt><dd>Align XY / Align XZ-YZ</dd>
+            <dt>3 / 4</dt><dd>Rotate / Translate</dd>
+            <dt>Ctrl+Z / Ctrl+Shift+Z</dt><dd>Undo / redo</dd>
+            <dt>Delete</dt><dd>Clear the current picks</dd>
+          </dl>
+        </section>
+
+        <section>
+          <h3>Notes</h3>
           <ul>
-            <li>Zoom in before picking to place points accurately.</li>
-            <li>Use three well-spread, non-collinear points on the same face.</li>
-            <li>The 2-point line should lie on a real straight edge.</li>
-            <li><strong>Place the picked plane at Z = 0</strong> drops the aligned face onto the grid.</li>
-            <li>If the part ends up on the wrong side, use <strong>Flip 180°</strong>.</li>
+            <li>Rotations and gizmos use the <strong>model center</strong> as the pivot.</li>
+            <li>Numeric fields are <strong>absolute</strong> poses; press Set to apply.</li>
+            <li>Snap is 15° for rotation and 1 unit for translation; holding Shift inverts the snap toggle while dragging.</li>
+            <li>Changing a transform clears point picks that no longer match.</li>
+            <li>Everything runs locally. Large scans use a lot of memory — a desktop browser is recommended.</li>
           </ul>
         </section>
 
         <p class="note">
-          Everything runs locally in your browser. Nothing is uploaded. Large scans use a lot
-          of memory — a desktop browser is recommended.
+          The source STL is never modified. Save writes the current transform into a new
+          binary STL with facet normals recomputed.
         </p>
       </div>
     </div>

@@ -14,20 +14,18 @@ const emit = defineEmits<{ remove: [index: number] }>()
 </script>
 
 <template>
-  <div class="point-list">
-    <p v-if="points.length === 0" class="note empty-note">{{ emptyText }}</p>
-    <div v-for="(point, index) in points" :key="index" class="point-row">
+  <div class="points">
+    <p v-if="points.length === 0" class="empty-note">{{ emptyText }}</p>
+    <div v-for="(point, index) in points" :key="index" class="point">
       <span class="dot" :style="{ background: colors[index] ?? '#ffffff' }" />
-      <span class="coords">
-        <span class="point-name">P{{ startIndex + index }}</span>
-        <span class="point-values">
-          {{ formatNumber(point.x) }}, {{ formatNumber(point.y) }}, {{ formatNumber(point.z) }}
-        </span>
+      <span class="pname">P{{ startIndex + index }}</span>
+      <span class="pvals">
+        {{ formatNumber(point.x) }}, {{ formatNumber(point.y) }}, {{ formatNumber(point.z) }}
       </span>
       <button
         v-if="removable"
         type="button"
-        class="point-remove"
+        class="xdel"
         title="Remove point"
         @click="emit('remove', index)"
       >
