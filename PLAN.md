@@ -426,7 +426,8 @@ record.
 - Top bar: undo/redo, Fit, Open, Save STL, Help, file info.
 - Left rail: View, Center, Align XY, Align XZ / YZ, Rotate, Translate.
 - Contextual panel (322 px): the active tool; View shows the live transform + history.
-- Viewport: markers for align tools; rotation rings / translation arrows in gizmos.
+- Viewport: markers for align tools; rotation rings / translation arrows in gizmos;
+  a Persp/Ortho switch that preserves the current framing.
 - Status bar: tool hint, hover coordinates, transform summary.
 
 **Confirmed decisions**
@@ -467,6 +468,8 @@ record.
 - Export after a rotation + translation produces a binary STL whose bounds match the
   live transform; 248,454 triangles / 12,422,784 bytes.
 - 249 MB / 4.98M-triangle scan loads and renders at 60 fps with the gizmo active.
+- Perspective/orthographic switch preserves the view; picking, markers, labels, orbit,
+  zoom and the transform gizmo work in both projections.
 - `npm run typecheck`, 21 unit tests, and `npm run build` pass.
 
 **Mockups**

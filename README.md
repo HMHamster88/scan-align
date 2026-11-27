@@ -30,6 +30,8 @@ time, and each operation is applied immediately.
   panel. Clicking a history entry restores that state.
 - **Picks:** point picks belong to the active alignment tool and are cleared when a
   transform changes or the tool is switched.
+- **Projection:** Persp / Ortho switch in the viewport top-right (or `P`). The switch
+  preserves the current framing; picking, gizmos, markers and labels work in both.
 
 ## Workflow
 
@@ -37,8 +39,8 @@ time, and each operation is applied immediately.
 2. Choose a tool:
    - **Align XY** — click 3 points, then `Align to XY`.
    - **Align XZ / YZ** — choose XZ or YZ, click 2 points, then `Align edge`.
-   - **Rotate** — drag a ring or set an absolute orientation.
-   - **Translate** — drag an axis or set an absolute pivot position.
+   - **Rotate** — drag a ring or type an absolute orientation that updates live.
+   - **Translate** — drag an axis or type an absolute pivot position that updates live.
    - **Center** — recenter the bounding box at any time.
 3. **Save STL** — downloads `<name>_aligned.stl` with the current transform baked in
    and facet normals recomputed.
@@ -57,6 +59,7 @@ the part ends up upside down.
 | `1` / `2` | Align XY / Align XZ-YZ |
 | `3` / `4` | Rotate / Translate |
 | `R` | Fit view |
+| `P` | Toggle perspective / orthographic |
 | `O` | Open a file |
 | `Esc` | Remove the last pick / exit the active tool |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo |

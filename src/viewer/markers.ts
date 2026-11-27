@@ -7,6 +7,8 @@ import {
   LineBasicMaterial,
   Mesh,
   MeshBasicMaterial,
+  OrthographicCamera,
+  PerspectiveCamera,
   SphereGeometry,
   type Camera,
 } from 'three'
@@ -129,16 +131,29 @@ export class MarkerLayer {
 
   update(camera: Camera, viewportHeight: number, fovDeg: number): void {
     if (viewportHeight <= 0) return
-    const pixelFactor = (2 * Math.tan((fovDeg * Math.PI) / 360)) / viewportHeight
+    const isPerspective = camera instanceof PerspectiveCamera
+    const ortho = camera instanceof OrthographicCamera ? camera : null
+    const perspectivePixelFactor = isPerspective
+      ? (2 * Math.tan((fovDeg * Math.PI) / 360)) / viewportHeight
+      : 0
+    const orthoPixelFactor = ortho
+      ? (ortho.top - ortho.bottom) / ortho.zoom / viewportHeight
+      : 0
 
     for (const marker of this.markers) {
       const distance = camera.position.distanceTo(marker.position)
-      marker.scale.setScalar(Math.max(distance * pixelFactor * MARKER_PIXELS, 1e-8))
+      const worldPerPixel = isPerspective
+        ? distance * perspectivePixelFactor
+        : orthoPixelFactor
+      marker.scale.setScalar(Math.max(worldPerPixel * MARKER_PIXELS, 1e-8))
     }
 
     if (this.hover?.visible) {
       const distance = camera.position.distanceTo(this.hover.position)
-      this.hover.scale.setScalar(Math.max(distance * pixelFactor * HOVER_PIXELS, 1e-8))
+      const worldPerPixel = isPerspective
+        ? distance * perspectivePixelFactor
+        : orthoPixelFactor
+      this.hover.scale.setScalar(Math.max(worldPerPixel * HOVER_PIXELS, 1e-8))
     }
   }
 

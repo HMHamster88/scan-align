@@ -13,7 +13,7 @@ import TransformSummary from './components/TransformSummary.vue'
 import TranslateTool from './components/TranslateTool.vue'
 import Viewport from './components/Viewport.vue'
 import type { ToolId } from './workflow/types'
-import type { ScanViewer } from './viewer/ScanViewer'
+import type { ProjectionMode, ScanViewer } from './viewer/ScanViewer'
 import { useTools } from './workflow/useTools'
 import { formatNumber } from './utils/format'
 
@@ -21,6 +21,7 @@ const viewerRef = shallowRef<ScanViewer | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const helpOpen = ref(false)
 const dragActive = ref(false)
+const projection = ref<ProjectionMode>('perspective')
 let dragDepth = 0
 
 const {
@@ -112,8 +113,18 @@ function fitView(): void {
   viewerRef.value?.fitView()
 }
 
+function setProjection(mode: ProjectionMode): void {
+  projection.value = mode
+  viewerRef.value?.setProjection(mode)
+}
+
+function toggleProjection(): void {
+  setProjection(projection.value === 'perspective' ? 'orthographic' : 'perspective')
+}
+
 function onViewerReady(viewer: ScanViewer): void {
   viewerRef.value = viewer
+  viewer.setProjection(projection.value)
 }
 
 function onViewerError(message: string): void {
@@ -204,6 +215,9 @@ function onKeydown(event: KeyboardEvent): void {
       break
     case 'o':
       openPicker()
+      break
+    case 'p':
+      toggleProjection()
       break
     case 'delete':
       clearActivePoints()
@@ -353,6 +367,28 @@ onBeforeUnmount(() => {
           <b>{{ activeToolLabel }}</b>
           <span class="hud-sep">·</span>
           {{ hudHint }}
+        </div>
+
+        <div
+          v-if="state.hasModel"
+          class="view-switch"
+          role="group"
+          aria-label="Projection"
+        >
+          <button
+            type="button"
+            :class="{ active: projection === 'perspective' }"
+            @click="setProjection('perspective')"
+          >
+            Persp
+          </button>
+          <button
+            type="button"
+            :class="{ active: projection === 'orthographic' }"
+            @click="setProjection('orthographic')"
+          >
+            Ortho
+          </button>
         </div>
 
         <div v-if="!state.hasModel" class="empty-viewport">

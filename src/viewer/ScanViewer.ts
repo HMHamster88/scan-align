@@ -14,6 +14,7 @@ import {
   MeshStandardMaterial,
   MOUSE,
   Object3D,
+  OrthographicCamera,
   PerspectiveCamera,
   Quaternion,
   Raycaster,
@@ -40,6 +41,7 @@ const ROTATION_SNAP_DEGREES = 15
 const TRANSLATION_SNAP = 1
 
 export type GizmoMode = 'rotate' | 'translate'
+export type ProjectionMode = 'perspective' | 'orthographic'
 
 export interface PoseSnapshot {
   position: Vec3
@@ -56,7 +58,10 @@ export class ScanViewer {
   private readonly host: HTMLElement
   private readonly renderer: WebGLRenderer
   private readonly scene = new Scene()
-  private readonly camera: PerspectiveCamera
+  private readonly perspectiveCamera: PerspectiveCamera
+  private readonly orthographicCamera: OrthographicCamera
+  private camera: PerspectiveCamera | OrthographicCamera
+  private projection: ProjectionMode = 'perspective'
   private readonly controls: OrbitControls
   private readonly transformControls: TransformControls
   private readonly environment: SceneEnvironment
@@ -94,9 +99,15 @@ export class ScanViewer {
     this.renderer.domElement.className = 'scan-canvas'
     host.appendChild(this.renderer.domElement)
 
-    this.camera = new PerspectiveCamera(45, 1, 0.01, 100000)
-    this.camera.up.set(0, 0, 1)
-    this.camera.position.set(120, -120, 90)
+    this.perspectiveCamera = new PerspectiveCamera(45, 1, 0.01, 100000)
+    this.perspectiveCamera.up.set(0, 0, 1)
+    this.perspectiveCamera.position.set(120, -120, 90)
+
+    this.orthographicCamera = new OrthographicCamera(-1, 1, 1, -1, 0.01, 100000)
+    this.orthographicCamera.up.set(0, 0, 1)
+    this.orthographicCamera.position.copy(this.perspectiveCamera.position)
+
+    this.camera = this.perspectiveCamera
 
     this.scene.add(new AmbientLight(0xffffff, 0.35))
     this.scene.add(new HemisphereLight(0xdfe8ff, 0x14171d, 1.8))
@@ -219,20 +230,106 @@ export class ScanViewer {
     const size = box.getSize(new Vector3())
     const center = box.getCenter(new Vector3())
     const radius = Math.max(size.length() / 2, 1e-4)
+    const aspect = this.currentAspect()
+    const camera = this.camera
 
-    const vFov = MathUtils.degToRad(this.camera.fov)
-    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(this.camera.aspect, 0.1))
-    const fitFov = Math.min(vFov, hFov)
-    const distance = (radius / Math.sin(fitFov / 2)) * 1.12
+    if (camera instanceof PerspectiveCamera) {
+      const vFov = MathUtils.degToRad(camera.fov)
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect)
+      const fitFov = Math.min(vFov, hFov)
+      const distance = (radius / Math.sin(fitFov / 2)) * 1.12
 
-    this.camera.position.copy(center).addScaledVector(CAMERA_DIRECTION, distance)
+      camera.position.copy(center).addScaledVector(CAMERA_DIRECTION, distance)
+      camera.near = Math.max(radius / 8000, 0.001)
+      camera.far = Math.max(distance * 20 + radius * 40, camera.near * 100)
+      camera.updateProjectionMatrix()
+      this.controls.minDistance = Math.max(radius * 0.01, 0.001)
+      this.controls.maxDistance = Math.max(distance * 12, radius * 40)
+    } else {
+      const halfHeight = (radius / Math.min(1, aspect)) * 1.12
+      const distance = Math.max(radius * 3, 1)
+
+      camera.left = -halfHeight * aspect
+      camera.right = halfHeight * aspect
+      camera.top = halfHeight
+      camera.bottom = -halfHeight
+      camera.zoom = 1
+      camera.position.copy(center).addScaledVector(CAMERA_DIRECTION, distance)
+      camera.near = Math.max(radius / 8000, 0.001)
+      camera.far = Math.max(distance + radius * 40, camera.near * 100)
+      camera.updateProjectionMatrix()
+      this.controls.minZoom = 0.01
+      this.controls.maxZoom = 1000
+      this.controls.minDistance = Math.max(radius * 0.01, 0.001)
+      this.controls.maxDistance = Math.max(distance * 12, radius * 40)
+    }
+
     this.controls.target.copy(center)
-    this.camera.near = Math.max(radius / 8000, 0.001)
-    this.camera.far = Math.max(distance * 20 + radius * 40, this.camera.near * 100)
-    this.camera.updateProjectionMatrix()
-    this.controls.minDistance = Math.max(radius * 0.01, 0.001)
-    this.controls.maxDistance = Math.max(distance * 12, radius * 40)
     this.controls.update()
+  }
+
+  getProjection(): ProjectionMode {
+    return this.projection
+  }
+
+  setProjection(mode: ProjectionMode): void {
+    if (mode === this.projection) return
+
+    const target = this.controls.target.clone()
+    const offset = this.camera.position.clone().sub(target)
+    let distance = offset.length()
+    if (distance < 1e-8) {
+      offset.copy(CAMERA_DIRECTION)
+      distance = Math.max(this.geometryBounds?.getSize(new Vector3()).length() ?? 1, 1)
+    }
+    const direction = offset.normalize()
+    const aspect = this.currentAspect()
+
+    if (mode === 'orthographic') {
+      const height =
+        this.camera instanceof PerspectiveCamera
+          ? 2 * distance * Math.tan(MathUtils.degToRad(this.camera.fov) / 2)
+          : (this.camera.top - this.camera.bottom) / this.camera.zoom
+      const camera = this.orthographicCamera
+
+      camera.up.set(0, 0, 1)
+      camera.zoom = 1
+      camera.top = height / 2
+      camera.bottom = -height / 2
+      camera.left = -(height * aspect) / 2
+      camera.right = (height * aspect) / 2
+      camera.position.copy(target).addScaledVector(direction, distance)
+      camera.near = Math.max(height / 100000, 0.001)
+      camera.far = Math.max(distance * 10 + height * 10, 100)
+      camera.updateProjectionMatrix()
+      this.camera = camera
+      this.controls.minZoom = 0.01
+      this.controls.maxZoom = 1000
+    } else {
+      const height = (this.orthographicCamera.top - this.orthographicCamera.bottom) /
+        this.orthographicCamera.zoom
+      const camera = this.perspectiveCamera
+      const perspectiveDistance =
+        (height / 2) / Math.tan(MathUtils.degToRad(camera.fov) / 2)
+
+      camera.up.set(0, 0, 1)
+      camera.aspect = aspect
+      camera.zoom = 1
+      camera.position.copy(target).addScaledVector(direction, perspectiveDistance)
+      camera.near = Math.max(height / 100000, 0.001)
+      camera.far = Math.max(perspectiveDistance * 10 + height * 10, 100)
+      camera.updateProjectionMatrix()
+      this.camera = camera
+      distance = perspectiveDistance
+      this.controls.minDistance = Math.max(distance * 0.01, 0.001)
+      this.controls.maxDistance = Math.max(distance * 100, 1000)
+    }
+
+    this.projection = mode
+    this.controls.object = this.camera
+    this.controls.target.copy(target)
+    this.controls.update()
+    this.transformControls.camera = this.camera
   }
 
   /** Rotation applied in world space about the model pivot. */
@@ -453,8 +550,9 @@ export class ScanViewer {
     this.processHover()
 
     const height = this.renderer.domElement.clientHeight
-    this.markers.update(this.camera, height, this.camera.fov)
-    this.environment.update(this.camera, height, this.camera.fov)
+    const fov = this.camera instanceof PerspectiveCamera ? this.camera.fov : 45
+    this.markers.update(this.camera, height, fov)
+    this.environment.update(this.camera, height, fov)
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -463,8 +561,21 @@ export class ScanViewer {
     const height = this.host.clientHeight
     if (width <= 0 || height <= 0) return
     this.renderer.setSize(width, height, false)
-    this.camera.aspect = width / height
-    this.camera.updateProjectionMatrix()
+
+    const aspect = width / height
+    this.perspectiveCamera.aspect = aspect
+    this.perspectiveCamera.updateProjectionMatrix()
+
+    const halfHeight = (this.orthographicCamera.top - this.orthographicCamera.bottom) / 2
+    this.orthographicCamera.left = -halfHeight * aspect
+    this.orthographicCamera.right = halfHeight * aspect
+    this.orthographicCamera.updateProjectionMatrix()
+  }
+
+  private currentAspect(): number {
+    const width = this.renderer.domElement.clientWidth
+    const height = this.renderer.domElement.clientHeight
+    return Math.max(width / Math.max(height, 1), 0.1)
   }
 
   private processHover(): void {

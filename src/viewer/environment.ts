@@ -7,6 +7,8 @@ import {
   GridHelper,
   Line,
   LineBasicMaterial,
+  OrthographicCamera,
+  PerspectiveCamera,
   SRGBColorSpace,
   Scene,
   Sprite,
@@ -80,13 +82,24 @@ export class SceneEnvironment {
     }
   }
 
-  /** Keep labels a readable size on screen at any zoom. */
+  /** Keep labels a readable size on screen at any zoom/projection. */
   update(camera: Camera, viewportHeight: number, fovDeg: number): void {
     if (viewportHeight <= 0) return
-    const pixelFactor = (2 * Math.tan((fovDeg * Math.PI) / 360)) / viewportHeight
+    const isPerspective = camera instanceof PerspectiveCamera
+    const ortho = camera instanceof OrthographicCamera ? camera : null
+    const perspectivePixelFactor = isPerspective
+      ? (2 * Math.tan((fovDeg * Math.PI) / 360)) / viewportHeight
+      : 0
+    const orthoPixelFactor = ortho
+      ? (ortho.top - ortho.bottom) / ortho.zoom / viewportHeight
+      : 0
+
     for (const label of this.labels) {
       const distance = camera.position.distanceTo(label.position)
-      const size = Math.max(distance * pixelFactor * 18, 1e-6)
+      const worldPerPixel = isPerspective
+        ? distance * perspectivePixelFactor
+        : orthoPixelFactor
+      const size = Math.max(worldPerPixel * 18, 1e-8)
       label.sprite.scale.set(size, size, 1)
     }
   }

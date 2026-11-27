@@ -31,6 +31,7 @@ const emit = defineEmits<{ close: [] }>()
             <dt>Right drag / Shift + left</dt><dd>Pan</dd>
             <dt>Wheel</dt><dd>Zoom</dd>
             <dt>R</dt><dd>Fit view</dd>
+            <dt>P</dt><dd>Perspective / orthographic</dd>
             <dt>O</dt><dd>Open a file</dd>
             <dt>Esc</dt><dd>Clear picks / exit the active tool</dd>
           </dl>
