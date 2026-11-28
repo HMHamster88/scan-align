@@ -16,7 +16,7 @@ const emit = defineEmits<{ close: [] }>()
           <h3>Tools</h3>
           <ul>
             <li><strong>View</strong> — camera only; the panel shows the current transform and history.</li>
-            <li><strong>Center</strong> — put the current bounding-box center at the origin.</li>
+            <li><strong>Center</strong> — put the current bounding-box center at the origin; choose X, Y and Z independently.</li>
             <li><strong>Align XY</strong> — pick 3 points on a face; it becomes horizontal.</li>
             <li><strong>Align XZ / YZ</strong> — pick 2 points on an edge; square it to X or Y.</li>
             <li><strong>Rotate</strong> — drag a ring, or set an absolute orientation.</li>

@@ -434,7 +434,8 @@ record.
 
 - Numeric rotation and translation are **absolute poses**; the model updates live while
   typing, and Enter/leaving the field records one history step.
-- **Center** uses the current axis-aligned bounding-box center.
+- **Center** uses the current axis-aligned bounding-box center. X/Y/Z checkboxes
+  choose which axes move (all on by default).
 - Snap defaults: 15° / 1 unit. Shift inverts the snap toggle while dragging.
 - `Flip 180°` is a shortcut in Align XY, shown after an alignment has been applied.
 - Rotation uses the three axis rings only; the free/outer gizmo rings are hidden.
@@ -465,6 +466,8 @@ record.
 - Absolute orientation fields update the model live; undo/redo and one history step per
   field edit work.
 - Translate Set and Center (AABB) work; Center's readout is exact.
+- Center with X/Y selected leaves Z and the pivot's Z unchanged; the history entry is
+  `Center X/Y`, and undo/redo restore the previous pose.
 - Export after a rotation + translation produces a binary STL whose bounds match the
   live transform; 248,454 triangles / 12,422,784 bytes.
 - 249 MB / 4.98M-triangle scan loads and renders at 60 fps with the gizmo active.

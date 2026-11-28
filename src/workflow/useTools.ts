@@ -3,7 +3,7 @@ import { Quaternion, Vector3 } from 'three'
 import { diagonalOf } from '../align/bounds'
 import { alignPlaneToXY } from '../align/plane'
 import { alignLineToPlane } from '../align/yaw'
-import type { Vec3 } from '../align/types'
+import type { AxisKey, Vec3 } from '../align/types'
 import {
   exportStlInWorker,
   parseStlInWorker,
@@ -60,6 +60,7 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     position: { x: 0, y: 0, z: 0 },
     orientation: { x: 0, y: 0, z: 0 },
     centerOffset: null,
+    centerAxes: { x: true, y: true, z: true },
     displayedTriangles: 0,
     simplified: false,
     simplifiedPercent: 100,
@@ -96,13 +97,23 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
 
   const canRedo = computed(() => state.historyIndex < state.history.length - 1)
 
+  const centerAxisLabels = computed(() => {
+    const labels: string[] = []
+    if (state.centerAxes.x) labels.push('X')
+    if (state.centerAxes.y) labels.push('Y')
+    if (state.centerAxes.z) labels.push('Z')
+    return labels
+  })
+
   const hint = computed(() => {
     if (!state.hasModel) return 'Open an STL file or drop one here.'
     switch (state.activeTool) {
       case 'view':
         return 'Pick a tool on the left. Left drag orbits, right drag pans, wheel zooms.'
       case 'center':
-        return 'Move the bounding-box center to the world origin.'
+        return centerAxisLabels.value.length === 0
+          ? 'Choose at least one axis to center.'
+          : `Move the bounding-box center to the world origin (${centerAxisLabels.value.join(' / ')}).`
       case 'alignXY':
         return state.planePoints.length < 3
           ? `Click point ${state.planePoints.length + 1} of 3 on the face that should be flat.`
@@ -417,20 +428,35 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     const activeViewer = viewer.value
     if (!activeViewer || !state.hasModel) return
 
+    const axes = { ...state.centerAxes }
+    const labels: string[] = []
+    if (axes.x) labels.push('X')
+    if (axes.y) labels.push('Y')
+    if (axes.z) labels.push('Z')
+    if (labels.length === 0) {
+      notify('Choose at least one axis to center.', 'info')
+      return
+    }
+
     const before = activeViewer.getPivotPosition()
-    activeViewer.centerBounds()
+    activeViewer.centerBounds(axes)
     const after = activeViewer.getPivotPosition()
-    if (
-      Math.abs(after.x - before.x) < 1e-9 &&
-      Math.abs(after.y - before.y) < 1e-9 &&
-      Math.abs(after.z - before.z) < 1e-9
-    ) {
-      notify('The bounding-box center is already at the origin.', 'info')
+    const moved =
+      (axes.x && Math.abs(after.x - before.x) >= 1e-9) ||
+      (axes.y && Math.abs(after.y - before.y) >= 1e-9) ||
+      (axes.z && Math.abs(after.z - before.z) >= 1e-9)
+    if (!moved) {
+      notify(
+        labels.length === 3
+          ? 'The bounding-box center is already at the origin.'
+          : `The bounding-box center is already at ${labels.join('/')} = 0.`,
+        'info',
+      )
       return
     }
 
     resetPicks()
-    pushHistory('Center')
+    pushHistory(labels.length === 3 ? 'Center' : `Center ${labels.join('/')}`)
     updateCurrentBounds()
     syncReadout()
   }
@@ -631,6 +657,10 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
 
   function setTargetPlane(plane: 'XZ' | 'YZ'): void {
     state.targetPlane = plane
+  }
+
+  function setCenterAxis(axis: AxisKey, enabled: boolean): void {
+    state.centerAxes[axis] = enabled
   }
 
   function setDropToZero(value: boolean): void {
@@ -873,6 +903,7 @@ export function useTools(viewer: Ref<ScanViewer | null>) {
     cancelSimplification,
     revertSimplification,
     setTargetPlane,
+    setCenterAxis,
     setDropToZero,
     setSnapRotate,
     setSnapTranslate,

@@ -92,6 +92,10 @@ Moves the model so the **current bounding-box center** is at the world origin.
 Orientation is not changed. Use it after a rotation or a manual move to bring the
 part back to the origin.
 
+The **Axes to center** checkboxes choose which coordinates move. For example, leave
+Z unchecked to keep the part's current height while centering it over X and Y. At
+least one axis must be selected; the button label shows the active axes.
+
 Center is not the same as the rotation pivot: the pivot is the model's center point,
 while Center uses the current axis-aligned bounding box. They can differ slightly
 after a rotation.

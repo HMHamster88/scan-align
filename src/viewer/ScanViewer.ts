@@ -29,7 +29,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh'
 import { transformedBounds } from '../align/bounds'
-import type { Bounds3, Vec3 } from '../align/types'
+import type { AxisSelection, Bounds3, Vec3 } from '../align/types'
 import type { ParsedGeometry } from '../geometry/types'
 import { SceneEnvironment } from './environment'
 import { MarkerLayer } from './markers'
@@ -430,13 +430,16 @@ export class ScanViewer {
     this.applyWorldRotation(quaternion)
   }
 
-  /** Translate so the current world AABB center is at the origin. */
-  centerBounds(): void {
+  /** Translate so the selected world AABB center components are at the origin. */
+  centerBounds(axes: AxisSelection = { x: true, y: true, z: true }): void {
     const bounds = this.measureBounds()
     if (!bounds) return
-    this.modelRoot.position.sub(
-      new Vector3(bounds.center.x, bounds.center.y, bounds.center.z),
+    const offset = new Vector3(
+      axes.x ? bounds.center.x : 0,
+      axes.y ? bounds.center.y : 0,
+      axes.z ? bounds.center.z : 0,
     )
+    this.modelRoot.position.sub(offset)
     this.scene.updateMatrixWorld(true)
   }
 

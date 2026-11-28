@@ -51,6 +51,7 @@ const {
   alignYaw,
   flip,
   centerModel,
+  setCenterAxis,
   beginNumericEdit,
   previewOrientation,
   previewPivotPosition,
@@ -311,9 +312,11 @@ onBeforeUnmount(() => {
         <CenterTool
           v-else-if="state.activeTool === 'center'"
           :center-offset="state.centerOffset"
+          :axes="state.centerAxes"
           :pivot="state.position"
           :busy="!!state.busy"
           @center="centerModel"
+          @toggle-axis="setCenterAxis"
           @close="closeTool"
         />
 

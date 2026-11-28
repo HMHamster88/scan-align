@@ -781,6 +781,53 @@ button:disabled {
   accent-color: var(--accent);
 }
 
+.axis-checks {
+  display: flex;
+  gap: 6px;
+}
+
+.axis-check {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #10141a;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.axis-check:hover {
+  border-color: var(--border2);
+}
+
+.axis-check.checked {
+  border-color: rgba(77, 171, 247, 0.45);
+  background: #121a24;
+}
+
+.axis-check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.axis-letter {
+  font: 650 10.5px var(--mono);
+}
+
+.readout-grid .axis.off,
+.readout-grid .val.off {
+  color: var(--dim);
+}
+
+.warning-note {
+  color: var(--warning);
+}
+
 .field-row {
   display: flex;
   gap: 7px;

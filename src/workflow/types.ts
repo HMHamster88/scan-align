@@ -1,4 +1,4 @@
-import type { Bounds3, SquarePlane, Vec3 } from '../align/types'
+import type { AxisSelection, Bounds3, SquarePlane, Vec3 } from '../align/types'
 import type { StlFormat, WorkerPhase } from '../geometry/types'
 
 export type ToolId =
@@ -57,6 +57,8 @@ export interface ToolsState {
   orientation: Vec3
   /** Approximate current AABB center, used by the Center tool readout. */
   centerOffset: Vec3 | null
+  /** Axes the Center tool moves toward the origin. */
+  centerAxes: AxisSelection
   displayedTriangles: number
   simplified: boolean
   /** Achieved displayed/source ratio; 100 when full resolution. */
